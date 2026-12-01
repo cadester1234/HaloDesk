@@ -301,6 +301,10 @@ namespace HaloDesk
             var overlay = Pixels(clock);
             Require(overlay[(5 * (int)clock.ActualWidth + 40) * 4 + 3] == 0 && overlay.Any(p => p != 0),
                     "Transparent cards retain lettering with fully clear panel pixels");
+            CheckClockFace(clock, false);
+            SetSwitch(studio, "Show date on clock", true);
+            CheckClockFace(clock, true);
+            SetSwitch(studio, "Show date on clock", false);
             Find<TextBox>(studio, "Style name").Text = "Desk at night";
             Click(Find<Button>(studio, "Save style"));
             var styles = Find<ComboBox>(studio, "Widget style");
@@ -324,6 +328,34 @@ namespace HaloDesk
             Require(!blank.SequenceEqual(Pixels(note)), "Typing multiline text in Studio updates the live notepad");
             SetSwitch(studio, "Enable Notepad", false);
             Click(Find<Button>(studio, "Edit Clock"));
+        }
+
+        private static void CheckClockFace(WidgetWindow clock, bool showDate)
+        {
+            // Inspect the actual glyphs and vector shapes with the background switched off.
+            var currentCulture = Thread.CurrentThread.CurrentCulture;
+            var culture = System.Globalization.CultureInfo.GetCultureInfo(showDate ? "en-US" : "en-GB");
+            var stamp = new DateTime(2026, 2, 3, 13, 27, 0);
+            try
+            {
+                Thread.CurrentThread.CurrentCulture = culture;
+                clock.UpdateData(new WidgetData { Now = stamp });
+                clock.UpdateLayout();
+                var contents = DrawingLeaves(VisualTreeHelper.GetDrawing((Visual)clock.Content)).ToList();
+                Require(contents.All(d => d is GlyphRunDrawing), "Clock content contains no icon with the date " + (showDate ? "on" : "off"));
+                string displayed = String.Concat(contents.Cast<GlyphRunDrawing>().SelectMany(d => d.GlyphRun.Characters));
+                string expected = showDate ? "1:27PMTuesday, February 3" : "13:27";
+                Require(displayed == expected, "Clock face draws exactly " + expected);
+            }
+            finally { Thread.CurrentThread.CurrentCulture = currentCulture; }
+        }
+
+        private static IEnumerable<Drawing> DrawingLeaves(Drawing drawing)
+        {
+            var group = drawing as DrawingGroup;
+            if (group == null) { yield return drawing; yield break; }
+            foreach (var child in group.Children)
+                foreach (var leaf in DrawingLeaves(child)) yield return leaf;
         }
 
         private static void VerifyNativeMove(WidgetWindow clock)
