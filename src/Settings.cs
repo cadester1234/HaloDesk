@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
+using System.Windows;
+
+namespace HaloDesk
+{
+    public sealed class WidgetSettings
+    {
+        public string Id { get; set; }
+        public string Title { get; set; }
+        public string Background { get; set; }
+        public string Foreground { get; set; }
+        public bool Enabled { get; set; }
+        public double Opacity { get; set; }
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double Width { get; set; }
+        public double Height { get; set; }
+    }
+
+    public sealed class OverlaySettings
+    {
+        public int Version { get; set; }
+        public bool Visible { get; set; }
+        public string WeatherLocation { get; set; }
+        public List<WidgetSettings> Widgets { get; set; }
+    }
+
+    public sealed class WidgetData
+    {
+        public DateTime Now = DateTime.Now;
+        public double? CpuPercent, MemoryPercent, MemoryUsedGiB, MemoryTotalGiB, CpuC, GpuC, TemperatureC;
+        public int? RefreshHz;
+        public int WeatherCode = -1;
+        public string Place = "", Condition = "", DisplayName = "", WeatherError = "";
+    }
+
+    internal sealed class SettingsStore
+    {
+        private readonly string path;
+        private readonly JavaScriptSerializer json = new JavaScriptSerializer();
+        public bool FirstRun { get; private set; }
+
+        public SettingsStore(string path) { this.path = path; }
+
+        internal static OverlaySettings Defaults(Rect workArea)
+        {
+            string[] ids = { "clock", "weather", "cpu", "memory", "temps", "display" };
+            string[] titles = { "Clock", "Weather", "CPU usage", "Memory", "Temperatures", "Display" };
+            string[] colors = { "#B3EBD0", "#B3D7F5", "#A9E0BE", "#C5BEF2", "#EFC4A4", "#AED3EA" };
+            var settings = new OverlaySettings { Version = 1, Visible = true, WeatherLocation = "", Widgets = new List<WidgetSettings>() };
+            double gap = 10, width = 218, height = 100, top = workArea.Top + 20;
+            int perColumn = Math.Max(1, (int)((workArea.Height - 30) / (height + gap)));
+            // Enabled cards start together. Disabled cards get their own free slots.
+            int[] slots = { 0, 3, 1, 4, 5, 2 };
+            for (int i = 0; i < ids.Length; i++)
+            {
+                int slot = slots[i];
+                settings.Widgets.Add(new WidgetSettings {
+                    Id = ids[i], Title = titles[i], Background = "#172021", Foreground = colors[i],
+                    Opacity = 0.90, Enabled = slot < 3, Width = width, Height = height,
+                    X = workArea.Right - 20 - width - (slot / perColumn) * (width + gap),
+                    Y = top + (slot % perColumn) * (height + gap)
+                });
+            }
+            return settings;
+        }
+
+        public OverlaySettings Load(Rect workArea)
+        {
+            var defaults = Defaults(workArea);
+            var previous = Read(path) ?? Read(path + ".bak");
+            FirstRun = previous == null;
+            if (previous == null) return defaults;
+            defaults.Visible = previous.Visible;
+            defaults.WeatherLocation = (previous.WeatherLocation ?? "").Trim();
+            if (defaults.WeatherLocation.Length > 160) defaults.WeatherLocation = defaults.WeatherLocation.Substring(0, 160);
+            foreach (var item in defaults.Widgets)
+            {
+                var saved = previous.Widgets.FirstOrDefault(w => w != null && w.Id == item.Id);
+                if (saved == null) continue;
+                item.Enabled = saved.Enabled;
+                item.Opacity = Bound(saved.Opacity, 0, 1, item.Opacity);
+                item.Width = Bound(saved.Width, 160, 1600, item.Width);
+                item.Height = Bound(saved.Height, 80, 1000, item.Height);
+                item.X = Bound(saved.X, -100000, 100000, item.X);
+                item.Y = Bound(saved.Y, -100000, 100000, item.Y);
+                if (ValidColor(saved.Background)) item.Background = saved.Background;
+                if (ValidColor(saved.Foreground)) item.Foreground = saved.Foreground;
+            }
+            return defaults;
+        }
+
+        private static double Bound(double n, double min, double max, double fallback)
+        {
+            return double.IsNaN(n) || double.IsInfinity(n) ? fallback : Math.Max(min, Math.Min(max, n));
+        }
+
+        private static bool ValidColor(string value) { return value != null && Regex.IsMatch(value, "^#[a-fA-F0-9]{6}$"); }
+
+        private OverlaySettings Read(string filename)
+        {
+            try
+            {
+                if (!File.Exists(filename) || new FileInfo(filename).Length > 100000) return null;
+                var result = json.Deserialize<OverlaySettings>(File.ReadAllText(filename));
+                return result != null && result.Widgets != null ? result : null;
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+            catch (FormatException) { return null; }
+        }
+
+        public void Save(OverlaySettings settings)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            string pending = path + ".tmp";
+            File.WriteAllText(pending, json.Serialize(settings), new UTF8Encoding(false));
+            if (File.Exists(path)) File.Replace(pending, path, path + ".bak", true);
+            else File.Move(pending, path);
+        }
+    }
+}
