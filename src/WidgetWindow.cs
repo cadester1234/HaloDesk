@@ -291,8 +291,11 @@ namespace HaloDesk
                         break;
                     case "office":
                         dc.DrawRoundedRectangle(surface, border, bounds, 3, 3);
-                        double dividerY = (settings.Id == "note" ? 0 : (h - 112) / 2) + 32;
-                        dc.DrawLine(border, new Point(16, dividerY), new Point(w - 16, dividerY));
+                        if (settings.Id != "clock")
+                        {
+                            double dividerY = (settings.Id == "note" ? 0 : (h - 112) / 2) + 32;
+                            dc.DrawLine(border, new Point(16, dividerY), new Point(w - 16, dividerY));
+                        }
                         break;
                     default:
                         dc.DrawRoundedRectangle(surface, border, bounds, 12, 12);
@@ -303,13 +306,17 @@ namespace HaloDesk
             private void DrawContents(DrawingContext dc, double w, double h)
             {
                 string id = settings.Id;
+                if (id == "clock")
+                {
+                    DrawClock(dc, w);
+                    return;
+                }
                 DrawIcon(dc, id, 16, 13, 15, secondary);
                 string label = settings.Title ?? id;
                 if (settings.StyleId != "cozy" && settings.StyleId != "office") label = label.ToUpper(CultureInfo.CurrentCulture);
                 DrawText(dc, label, 38, 12, 10.5, labelFace, secondary, w - 54);
                 switch (id)
                 {
-                    case "clock": DrawClock(dc, w); break;
                     case "date": DrawDate(dc, w); break;
                     case "note": DrawNote(dc, w, h); break;
                     case "weather": DrawWeather(dc, w); break;
@@ -326,12 +333,12 @@ namespace HaloDesk
                 CultureInfo culture = CultureInfo.CurrentCulture;
                 bool uses24Hour = culture.DateTimeFormat.ShortTimePattern.Contains("H");
                 string time = now.ToString(uses24Hour ? "HH:mm" : "h:mm", culture);
-                double offset = settings.ShowClockDate ? 0 : 11;
-                double end = DrawText(dc, time, 15, 26 + offset, 43, valueFace, ink, w - 38);
+                double timeY = settings.ShowClockDate ? 16 : 27;
+                double end = DrawText(dc, time, 15, timeY, 43, valueFace, ink, w - 38);
                 if (!uses24Hour)
-                    DrawText(dc, now.ToString("tt", culture), end + 7, 57 + offset, 12, labelFace, secondary, w - end - 22);
+                    DrawText(dc, now.ToString("tt", culture), end + 7, timeY + 31, 12, labelFace, secondary, w - end - 22);
                 if (settings.ShowClockDate)
-                    DrawText(dc, now.ToString("dddd, MMMM d", culture), 17, 84, 12, normal, secondary, w - 34);
+                    DrawText(dc, now.ToString("dddd, MMMM d", culture), 17, 73, 12, normal, secondary, w - 34);
             }
 
             private DateTime CurrentTime()
@@ -501,7 +508,6 @@ namespace HaloDesk
             {
                 const string cloud = "M6.4,18 A4.3,4.3 0 1 1 7,9.5 A6,6 0 0 1 18.4,9.8 A4.1,4.1 0 0 1 18.2,18 Z";
                 Dictionary<string, string> paths = new Dictionary<string, string> {
-                    {"clock", "M12,2 A10,10 0 1 1 11.99,2 Z M12,6 V12 L16.5,14.6"},
                     {"date", "M4,5 H20 Q21,5 21,6 V20 Q21,21 20,21 H4 Q3,21 3,20 V6 Q3,5 4,5 Z M7,3 V7 M17,3 V7 M3,10 H21 M7,14 H10 M13,14 H16 M7,17 H10"},
                     {"note", "M5,3 H19 V16 L14,21 H5 Z M14,21 V16 H19 M8,8 H16 M8,11 H15"},
                     {"weather", cloud},
