@@ -1,0 +1,59 @@
+[CmdletBinding()]
+param(
+    [string]$OutDir
+)
+
+$ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($OutDir)) {
+    $OutDir = Join-Path $PSScriptRoot 'dist'
+}
+$framework = @('Framework64', 'Framework') | ForEach-Object {
+    Join-Path $env:WINDIR "Microsoft.NET\$_\v4.0.30319"
+} | Where-Object {
+    Test-Path -LiteralPath (Join-Path $_ 'csc.exe')
+} | Select-Object -First 1
+
+if (!$framework) {
+    throw 'HaloDesk requires the Windows .NET Framework compiler. Install .NET Framework 4.7.2 or later.'
+}
+
+$src = Join-Path $PSScriptRoot 'src'
+$destination = [System.IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir))
+$executable = Join-Path $destination.FullName 'HaloDesk.exe'
+$compiler = Join-Path $framework 'csc.exe'
+
+$compilerArguments = @(
+    '/nologo'
+    '/target:winexe'
+    '/platform:anycpu'
+    '/optimize+'
+    '/debug-'
+    '/codepage:65001'
+    "/out:$executable"
+    "/win32manifest:$(Join-Path $src 'app.manifest')"
+    "/win32icon:$(Join-Path $src 'HaloDesk.ico')"
+    "/resource:$(Join-Path $src 'HaloDesk.ico'),HaloDesk.ico"
+)
+
+$references = @(
+    'System.Core.dll'
+    'System.Drawing.dll'
+    'System.Management.dll'
+    'System.Web.Extensions.dll'
+    'System.Windows.Forms.dll'
+    'System.Xaml.dll'
+    'WPF\PresentationCore.dll'
+    'WPF\PresentationFramework.dll'
+    'WPF\WindowsBase.dll'
+)
+foreach ($reference in $references) {
+    $compilerArguments += "/reference:$(Join-Path $framework $reference)"
+}
+
+$sourceFiles = Get-ChildItem -LiteralPath $src -Filter '*.cs' -File | Sort-Object Name
+$compilerArguments += $sourceFiles.FullName
+& $compiler @compilerArguments
+if ($LASTEXITCODE -ne 0) {
+    throw "The C# compiler returned exit code $LASTEXITCODE."
+}
+Write-Output "Built $executable"
