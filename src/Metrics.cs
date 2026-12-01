@@ -132,6 +132,13 @@ namespace HaloDesk
                     if (usesProvider)
                         result.Source = result.Source.Length == 0 ? provider : result.Source + " + " + provider;
                 }
+                if (!result.CpuC.HasValue)
+                {
+                    string cpuSource;
+                    result.CpuC = CpuSensors.Read(out cpuSource);
+                    if (result.CpuC.HasValue)
+                        result.Source = result.Source.Length == 0 ? cpuSource : result.Source + " + " + cpuSource;
+                }
                 return result;
             }
         }
@@ -159,16 +166,9 @@ namespace HaloDesk
                         // A missing reading can be exported as zero. Ignore relative "Distance to TjMax" channels.
                         if (!(value > 0 && value <= 180) || name.Contains("distance"))
                             continue;
-                        if (parent.StartsWith("/intelcpu/") || parent.StartsWith("/amdcpu/"))
+                        if (parent.StartsWith("/intelcpu/") || parent.StartsWith("/amdcpu/") || parent.StartsWith("/cpu/"))
                         {
-                            int rank = 0;
-                            if (name.Contains("package") || name.Contains("tctl/tdie") || name.Contains("core (tdie)"))
-                                rank = 3;
-                            else if (name.Contains("average") || name.Contains("ccd") || name.Contains("tctl"))
-                                rank = 2;
-                            else if (name.Contains("core") || name == "cpu")
-                                rank = 1;
-                            Choose(ref result.CpuC, ref cpuRank, value, rank);
+                            Choose(ref result.CpuC, ref cpuRank, value, CpuSensors.Rank(name));
                         }
                         else if (parent.StartsWith("/gpu"))
                         {
@@ -362,7 +362,7 @@ namespace HaloDesk
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.Timeout = 8000;
             request.ReadWriteTimeout = 8000;
-            request.UserAgent = "HaloDesk/1.0";
+            request.UserAgent = "HaloDesk/1.1";
             request.Accept = "application/json";
             request.AllowAutoRedirect = false;
             using (var response = request.GetResponse())

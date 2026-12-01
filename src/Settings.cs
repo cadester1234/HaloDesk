@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 using System.Windows;
 
@@ -11,6 +10,11 @@ namespace HaloDesk
 {
     public sealed class WidgetSettings
     {
+        public WidgetSettings() { FontName = "Segoe UI"; StyleId = "classic"; ShowClockDate = true; }
+        public string FontName { get; set; }
+        public string StyleId { get; set; }
+        public bool ShowClockDate { get; set; }
+        public bool TransparentBackground { get; set; }
         public string Id { get; set; }
         public string Title { get; set; }
         public string Background { get; set; }
@@ -25,6 +29,16 @@ namespace HaloDesk
 
     public sealed class OverlaySettings
     {
+        public const int MaxNoteLength = 16384;
+        public OverlaySettings()
+        {
+            SavedStyles = new List<WidgetPreset>();
+            WeatherUnit = "C";
+            NoteText = "";
+        }
+        public string WeatherUnit { get; set; }
+        public string NoteText { get; set; }
+        public List<WidgetPreset> SavedStyles { get; set; }
         public int Version { get; set; }
         public bool Visible { get; set; }
         public string WeatherLocation { get; set; }
@@ -38,26 +52,27 @@ namespace HaloDesk
         public int? RefreshHz;
         public int WeatherCode = -1;
         public string Place = "", Condition = "", DisplayName = "", WeatherError = "";
+        public string WeatherUnit = "C", NoteText = "";
     }
 
     internal sealed class SettingsStore
     {
         private readonly string path;
-        private readonly JavaScriptSerializer json = new JavaScriptSerializer();
+        private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = Int32.MaxValue };
         public bool FirstRun { get; private set; }
 
         public SettingsStore(string path) { this.path = path; }
 
         internal static OverlaySettings Defaults(Rect workArea)
         {
-            string[] ids = { "clock", "weather", "cpu", "memory", "temps", "display" };
-            string[] titles = { "Clock", "Weather", "CPU usage", "Memory", "Temperatures", "Display" };
-            string[] colors = { "#B3EBD0", "#B3D7F5", "#A9E0BE", "#C5BEF2", "#EFC4A4", "#AED3EA" };
-            var settings = new OverlaySettings { Version = 1, Visible = true, WeatherLocation = "", Widgets = new List<WidgetSettings>() };
+            string[] ids = { "clock", "date", "weather", "cpu", "memory", "temps", "display", "note" };
+            string[] titles = { "Clock", "Date", "Weather", "CPU usage", "Memory", "Temperatures", "Display", "Notepad" };
+            string[] colors = { "#B3EBD0", "#C5DCC8", "#B3D7F5", "#A9E0BE", "#C5BEF2", "#EFC4A4", "#AED3EA", "#F5DFAC" };
+            var settings = new OverlaySettings { Version = 2, Visible = true, WeatherLocation = "", Widgets = new List<WidgetSettings>() };
             double gap = 10, width = 218, height = 100, top = workArea.Top + 20;
             int perColumn = Math.Max(1, (int)((workArea.Height - 30) / (height + gap)));
             // Enabled cards start together. Disabled cards get their own free slots.
-            int[] slots = { 0, 3, 1, 4, 5, 2 };
+            int[] slots = { 0, 6, 3, 1, 4, 5, 2, 7 };
             for (int i = 0; i < ids.Length; i++)
             {
                 int slot = slots[i];
@@ -78,6 +93,10 @@ namespace HaloDesk
             FirstRun = previous == null;
             if (previous == null) return defaults;
             defaults.Visible = previous.Visible;
+            defaults.WeatherUnit = previous.WeatherUnit == "F" ? "F" : "C";
+            defaults.NoteText = previous.NoteText ?? "";
+            if (defaults.NoteText.Length > OverlaySettings.MaxNoteLength) defaults.NoteText = defaults.NoteText.Substring(0, OverlaySettings.MaxNoteLength);
+            WidgetStyles.Restore(defaults, previous.SavedStyles);
             defaults.WeatherLocation = (previous.WeatherLocation ?? "").Trim();
             if (defaults.WeatherLocation.Length > 160) defaults.WeatherLocation = defaults.WeatherLocation.Substring(0, 160);
             foreach (var item in defaults.Widgets)
@@ -90,8 +109,12 @@ namespace HaloDesk
                 item.Height = Bound(saved.Height, 80, 1000, item.Height);
                 item.X = Bound(saved.X, -100000, 100000, item.X);
                 item.Y = Bound(saved.Y, -100000, 100000, item.Y);
-                if (ValidColor(saved.Background)) item.Background = saved.Background;
-                if (ValidColor(saved.Foreground)) item.Foreground = saved.Foreground;
+                if (WidgetStyles.ValidColor(saved.Background)) item.Background = saved.Background;
+                if (WidgetStyles.ValidColor(saved.Foreground)) item.Foreground = saved.Foreground;
+                item.StyleId = WidgetStyles.ValidStyle(saved.StyleId);
+                item.FontName = WidgetStyles.ValidFont(saved.FontName);
+                item.TransparentBackground = saved.TransparentBackground;
+                item.ShowClockDate = saved.ShowClockDate;
             }
             return defaults;
         }
@@ -101,13 +124,11 @@ namespace HaloDesk
             return double.IsNaN(n) || double.IsInfinity(n) ? fallback : Math.Max(min, Math.Min(max, n));
         }
 
-        private static bool ValidColor(string value) { return value != null && Regex.IsMatch(value, "^#[a-fA-F0-9]{6}$"); }
-
         private OverlaySettings Read(string filename)
         {
             try
             {
-                if (!File.Exists(filename) || new FileInfo(filename).Length > 100000) return null;
+                if (!File.Exists(filename)) return null;
                 var result = json.Deserialize<OverlaySettings>(File.ReadAllText(filename));
                 return result != null && result.Widgets != null ? result : null;
             }

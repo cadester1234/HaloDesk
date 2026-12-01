@@ -8,9 +8,11 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using Forms = System.Windows.Forms;
 
 namespace HaloDesk
 {
@@ -79,7 +81,7 @@ namespace HaloDesk
         static readonly ControlTemplate TextFace = MakeTemplate("TextBox", @"
             <Border x:Name='field' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}'
                 BorderThickness='1' CornerRadius='5'>
-                <ScrollViewer x:Name='PART_ContentHost' VerticalAlignment='Center' />
+                <ScrollViewer x:Name='PART_ContentHost' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' />
             </Border><ControlTemplate.Triggers>
                 <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='field' Property='BorderBrush' Value='#9CE7C4'/></Trigger>
             </ControlTemplate.Triggers>");
@@ -99,6 +101,44 @@ namespace HaloDesk
                 </Track>
             </Grid>");
 
+        static readonly ControlTemplate ChoiceFace = MakeTemplate("ComboBox", @"
+            <Grid>
+                <ToggleButton Focusable='False' ClickMode='Press' IsChecked='{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}'>
+                    <ToggleButton.Template><ControlTemplate TargetType='ToggleButton'>
+                        <Border x:Name='box' Background='#111617' BorderBrush='#34403F' BorderThickness='1' CornerRadius='5'/>
+                        <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='box' Property='BorderBrush' Value='#71867B'/></Trigger></ControlTemplate.Triggers>
+                    </ControlTemplate></ToggleButton.Template>
+                </ToggleButton>
+                <Border x:Name='focus' BorderThickness='1' BorderBrush='Transparent' CornerRadius='5' IsHitTestVisible='False'/>
+                <ContentPresenter Margin='10,0,25,0' VerticalAlignment='Center' IsHitTestVisible='False'
+                    Content='{TemplateBinding SelectionBoxItem}' ContentTemplate='{TemplateBinding SelectionBoxItemTemplate}'
+                    ContentTemplateSelector='{TemplateBinding ItemTemplateSelector}'/>
+                <TextBlock x:Name='placeholder' Visibility='Collapsed' Text='Custom' Margin='10,0,25,0' VerticalAlignment='Center' Foreground='#ACBBB5' IsHitTestVisible='False'/>
+                <Path HorizontalAlignment='Right' Margin='0,0,10,0' VerticalAlignment='Center' IsHitTestVisible='False' Stroke='#9CE7C4' StrokeThickness='1.5' Data='M0,0 L4,4 L8,0'/>
+                <Popup x:Name='PART_Popup' Placement='Bottom' AllowsTransparency='True' Focusable='False'
+                    IsOpen='{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}}'>
+                    <Border MinWidth='{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}' MaxHeight='250'
+                        Background='#1E2526' BorderBrush='#46554F' BorderThickness='1' CornerRadius='5' Padding='3'>
+                        <ScrollViewer VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled' CanContentScroll='True'>
+                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation='Contained'/>
+                        </ScrollViewer>
+                    </Border>
+                </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+                <Trigger Property='SelectedIndex' Value='-1'><Setter TargetName='placeholder' Property='Visibility' Value='Visible'/></Trigger>
+                <Trigger Property='IsKeyboardFocusWithin' Value='True'><Setter TargetName='focus' Property='BorderBrush' Value='#9CE7C4'/></Trigger>
+            </ControlTemplate.Triggers>");
+
+        static readonly ControlTemplate ChoiceItemFace = MakeTemplate("ComboBoxItem", @"
+            <Border x:Name='face' Padding='8,5' CornerRadius='3' Background='Transparent'>
+                <ContentPresenter VerticalAlignment='Center'/>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property='IsSelected' Value='True'><Setter TargetName='face' Property='Background' Value='#20392F'/></Trigger>
+                <Trigger Property='IsHighlighted' Value='True'><Setter TargetName='face' Property='Background' Value='#34403F'/></Trigger>
+            </ControlTemplate.Triggers>");
+
         sealed class WidgetRow
         {
             public Border Surface;
@@ -109,7 +149,14 @@ namespace HaloDesk
         sealed class ColorField
         {
             public TextBox Input;
+            public Button Picker;
             public readonly Dictionary<string, Button> Swatches = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        sealed class DialogOwner : Forms.IWin32Window
+        {
+            public IntPtr Handle { get; private set; }
+            public DialogOwner(Window window) { Handle = new WindowInteropHelper(window).Handle; }
         }
 
         readonly OverlaySettings settings;
@@ -126,6 +173,19 @@ namespace HaloDesk
         readonly TextBox heightInput = Field("Widget height", true);
         readonly TextBox locationInput = Field("Weather location", false);
         readonly StackPanel weatherPanel = new StackPanel();
+        readonly StackPanel clockPanel = new StackPanel();
+        readonly StackPanel notePanel = new StackPanel();
+        readonly ComboBox styleChoice = Choice("Widget style");
+        readonly ComboBox fontChoice = Choice("Widget font");
+        readonly ComboBox unitChoice = Choice("Weather temperature unit");
+        readonly TextBox styleName = Field("Style name", false);
+        readonly TextBox noteInput = Field("Notepad text", false);
+        readonly CheckBox noPanel = Switch("Transparent background");
+        readonly CheckBox clockDate = Switch("Show date on clock");
+        readonly TextBlock layoutHint = Text("", 12, Muted);
+        readonly ScrollViewer inspectorScroll = new ScrollViewer();
+        FrameworkElement panelColorRow;
+        int[] customDialogColors;
         readonly Slider alpha = new Slider();
         readonly TextBlock visibilityText = Text("", 13, MainText, FontWeights.SemiBold);
         readonly Border visibilityIcon = new Border();
@@ -146,8 +206,8 @@ namespace HaloDesk
             ResizeMode = ResizeMode.NoResize;
             WindowStyle = WindowStyle.None;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            Width = Math.Min(746, SystemParameters.WorkArea.Width);
-            Height = Math.Min(584, SystemParameters.WorkArea.Height);
+            Width = Math.Min(790, SystemParameters.WorkArea.Width);
+            Height = Math.Min(706, SystemParameters.WorkArea.Height);
             Background = CanvasColor;
             Foreground = MainText;
             FontFamily = Sans;
@@ -175,6 +235,7 @@ namespace HaloDesk
             Content = new Border { BorderThickness = new Thickness(1), BorderBrush = LineColor, Background = CanvasColor, Child = outer };
             PreviewKeyDown += delegate(object sender, KeyEventArgs e)
             {
+                if (e.Key == Key.Escape && (styleChoice.IsDropDownOpen || fontChoice.IsDropDownOpen || unitChoice.IsDropDownOpen)) return;
                 if (e.Key == Key.Escape || (e.Key == Key.System && e.SystemKey == Key.F4 && Keyboard.Modifiers == ModifierKeys.Alt))
                 {
                     e.Handled = true;
@@ -222,6 +283,44 @@ namespace HaloDesk
             return t;
         }
 
+        static ComboBox Choice(string name)
+        {
+            Style item = new Style(typeof(ComboBoxItem));
+            item.Setters.Add(new Setter(ComboBoxItem.TemplateProperty, ChoiceItemFace));
+            item.Setters.Add(new Setter(ComboBoxItem.ForegroundProperty, MainText));
+            ComboBox box = new ComboBox { Template = ChoiceFace, ItemContainerStyle = item, Foreground = MainText,
+                FontFamily = Sans, FontSize = 13, Height = 32, IsTextSearchEnabled = true };
+            AutomationProperties.SetName(box, name);
+            return box;
+        }
+
+        static CheckBox Switch(string name)
+        {
+            CheckBox box = new CheckBox { Template = SwitchFace, Width = 35, Height = 30, Cursor = Cursors.Hand };
+            AutomationProperties.SetName(box, name);
+            return box;
+        }
+
+        static FrameworkElement SwitchRow(string title, CheckBox box)
+        {
+            DockPanel row = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+            DockPanel.SetDock(box, Dock.Right);
+            row.Children.Add(box);
+            Label label = new Label { Content = title, Target = box, Foreground = Muted, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+            row.Children.Add(label);
+            return row;
+        }
+
+        static FrameworkElement NamedField(string name, Control control)
+        {
+            StackPanel column = new StackPanel();
+            Label label = new Label { Content = name, Target = control, Foreground = Muted, FontSize = 12,
+                Padding = new Thickness(0), Margin = new Thickness(0, 0, 0, 4) };
+            column.Children.Add(label);
+            column.Children.Add(control);
+            return column;
+        }
+
         static void Put(Grid grid, UIElement child, int row, int column)
         {
             Grid.SetRow(child, row);
@@ -246,6 +345,9 @@ namespace HaloDesk
             {
                 case "brand": data = "M3,7 L11,3 L21,7 L13,11 Z M3,12 L13,16 L21,12 M3,17 L13,21 L21,17"; break;
                 case "clock": data = "M12,2.7 A9.3,9.3 0 1 1 11.99,2.7 M12,6.5 V12 L16,14.5"; break;
+                case "date": data = "M3.5,5.5 H20.5 V20 H3.5 Z M3.5,10 H20.5 M8,3 V7.5 M16,3 V7.5 M7.5,14 H10 M13.5,14 H16"; break;
+                case "note": data = "M5,3.5 H18.5 V16 L14,20.5 H5 Z M14,20 V15.5 H18 M8,8 H15.5 M8,11.5 H14"; break;
+                case "pick": data = "M15.8,3.5 A2.3,2.3 0 0 1 19.2,6.7 L16.5,9.5 L18,11 L16.5,12.5 L15.1,11.2 L8,18.3 L4,19.8 L5.5,15.7 L12.7,8.7 L11.3,7.3 L12.8,5.8 L14.3,7.2 Z"; break;
                 case "weather": data = "M3,16 A4,4 0 0 1 6.8,12 A5.4,5.4 0 0 1 17.1,13 A3.5,3.5 0 1 1 18.2,19.8 H7 A4,4 0 0 1 3,16 M13,7 A3.8,3.8 0 0 1 20.4,9 M16.6,2 V3.1 M22.4,4.5 L21.6,5.3 M10.6,4.6 L11.4,5.3"; break;
                 case "cpu": data = "M6,5.5 H18 V18.5 H6 Z M9,8.5 H15 V15.5 H9 Z M9,2.5 V5 M15,2.5 V5 M9,19 V21.5 M15,19 V21.5 M2.5,9 H5.5 M2.5,15 H5.5 M18.5,9 H21.5 M18.5,15 H21.5"; break;
                 case "memory": data = "M2.7,6.5 H21.3 V16.8 H2.7 Z M6,10 V13 M10,10 V13 M14,10 V13 M18,10 V13 M5,17 V19.5 M9.5,17 V19.5 M14,17 V19.5 M18.5,17 V19.5"; break;
@@ -351,9 +453,45 @@ namespace HaloDesk
             widgetHeading.Margin = new Thickness(11, 0, 0, 0);
             header.Children.Add(widgetHeading);
             content.Children.Add(header);
+            WidgetContent(content);
             content.Children.Add(Rule());
             content.Children.Add(Text("Appearance", 14, MainText, FontWeights.SemiBold));
-            content.Children.Add(ColorRow("Panel color", background, true, new[] { "#141B20", "#263A33", "#293644", "#3D2D3F" }));
+            Grid choices = new Grid { Margin = new Thickness(0, 8, 0, 4) };
+            choices.ColumnDefinitions.Add(new ColumnDefinition());
+            choices.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            choices.ColumnDefinitions.Add(new ColumnDefinition());
+            Put(choices, NamedField("Style", styleChoice), 0, 0);
+            Put(choices, NamedField("Font", fontChoice), 0, 2);
+            content.Children.Add(choices);
+            styleChoice.DisplayMemberPath = "Name";
+            styleChoice.ItemsSource = WidgetStyles.All(settings);
+            styleChoice.SelectionChanged += delegate
+            {
+                var preset = styleChoice.SelectedItem as WidgetPreset;
+                if (refreshing || selected == null || preset == null) return;
+                WidgetStyles.Apply(selected, preset);
+                Sync(true);
+                changed(selected.Id);
+            };
+            fontChoice.ItemsSource = WidgetStyles.Fonts;
+            fontChoice.SelectionChanged += delegate
+            {
+                string value = fontChoice.SelectedItem as string;
+                if (refreshing || selected == null || value == null) return;
+                selected.FontName = value;
+                SyncStyleSelection();
+                changed(selected.Id);
+            };
+            content.Children.Add(SwitchRow("Transparent background", noPanel));
+            noPanel.Click += delegate
+            {
+                if (selected == null) return;
+                selected.TransparentBackground = noPanel.IsChecked == true;
+                Sync(false);
+                changed(selected.Id);
+            };
+            panelColorRow = ColorRow("Panel color", background, true, new[] { "#141B20", "#263A33", "#293644", "#3D2D3F" });
+            content.Children.Add(panelColorRow);
             content.Children.Add(ColorRow("Text color", foreground, false, new[] { "#F2F5F3", "#9CE7C4", "#B7D4FF", "#EBC6DC" }));
             DockPanel opacityLabel = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
             opacityReadout.FontFamily = Mono;
@@ -379,6 +517,7 @@ namespace HaloDesk
                 changed(selected.Id);
             };
             content.Children.Add(alpha);
+            StyleLibrary(content);
             content.Children.Add(Rule());
             content.Children.Add(Text("Size & position", 14, MainText, FontWeights.SemiBold));
             Grid dims = new Grid { Margin = new Thickness(0, 9, 0, 0) };
@@ -390,24 +529,115 @@ namespace HaloDesk
             BindCommit(widthInput, delegate { CommitDimension(true); });
             BindCommit(heightInput, delegate { CommitDimension(false); });
             content.Children.Add(dims);
-            TextBlock hint = Text("Drag a desktop widget to move it. Drag its lower-right corner to resize.", 12, Muted);
-            hint.TextWrapping = TextWrapping.Wrap;
-            hint.Margin = new Thickness(0, 9, 0, 0);
-            content.Children.Add(hint);
+            layoutHint.TextWrapping = TextWrapping.Wrap;
+            layoutHint.Margin = new Thickness(0, 9, 0, 0);
+            content.Children.Add(layoutHint);
+            inspectorScroll.Content = content;
+            inspectorScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            inspectorScroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            return inspectorScroll;
+        }
+
+        void WidgetContent(StackPanel content)
+        {
+            clockPanel.Children.Add(SwitchRow("Show date on clock", clockDate));
+            clockDate.Click += delegate
+            {
+                if (refreshing || selected == null || selected.Id != "clock") return;
+                selected.ShowClockDate = clockDate.IsChecked == true;
+                changed(selected.Id);
+            };
+            content.Children.Add(clockPanel);
+            notePanel.Margin = new Thickness(0, 12, 0, 0);
+            noteInput.AcceptsReturn = true;
+            noteInput.TextWrapping = TextWrapping.Wrap;
+            noteInput.Height = 96;
+            noteInput.VerticalContentAlignment = VerticalAlignment.Stretch;
+            noteInput.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            noteInput.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            noteInput.Padding = new Thickness(8, 6, 8, 6);
+            noteInput.MaxLength = OverlaySettings.MaxNoteLength;
+            noteInput.TextChanged += delegate
+            {
+                if (refreshing || selected == null || selected.Id != "note" || noteInput.Text == settings.NoteText) return;
+                settings.NoteText = noteInput.Text;
+                changed("note-text");
+            };
+            notePanel.Children.Add(NamedField("Note text", noteInput));
+            content.Children.Add(notePanel);
             WeatherLocation();
             content.Children.Add(weatherPanel);
+        }
+
+        void StyleLibrary(StackPanel content)
+        {
+            content.Children.Add(Rule());
+            DockPanel actions = new DockPanel();
+            Button applyAll = ButtonBase(Text("Apply style to all", 12, Mint, FontWeights.SemiBold), "Apply style to all widgets", DarkMint, LineColor, new Thickness(9, 3, 9, 3));
+            applyAll.Height = 29;
+            applyAll.ToolTip = "Copy the current style, font and colors to every widget";
+            applyAll.Click += delegate
+            {
+                if (selected == null) return;
+                WidgetStyles.ApplyToAll(settings, selected);
+                changed("all-appearance");
+                ShowFeedback("Applied this style to all widgets.", true);
+            };
+            DockPanel.SetDock(applyAll, Dock.Right);
+            actions.Children.Add(applyAll);
+            actions.Children.Add(Text("Style library", 14, MainText, FontWeights.SemiBold));
+            content.Children.Add(actions);
+            Grid save = new Grid { Margin = new Thickness(0, 7, 0, 0) };
+            save.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            save.ColumnDefinitions.Add(new ColumnDefinition());
+            save.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Label nameLabel = new Label { Content = "Style name", Target = styleName, VerticalAlignment = VerticalAlignment.Center,
+                Foreground = Muted, Padding = new Thickness(0), Margin = new Thickness(0, 0, 9, 0) };
+            Put(save, nameLabel, 0, 0);
+            styleName.MaxLength = WidgetStyles.MaxNameLength;
+            Put(save, styleName, 0, 1);
+            Button saveButton = ButtonBase(Text("Save", 13, MainText), "Save style", CardColor, LineColor, new Thickness(10, 3, 10, 3));
+            saveButton.Height = 32;
+            saveButton.Margin = new Thickness(6, 0, 0, 0);
+            saveButton.Click += delegate { SaveStyle(); };
+            styleName.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.Key == Key.Enter) { e.Handled = true; SaveStyle(); }
+            };
+            Put(save, saveButton, 0, 2);
+            content.Children.Add(save);
             feedback.TextWrapping = TextWrapping.Wrap;
-            feedback.Margin = new Thickness(0, 8, 0, 0);
+            feedback.Margin = new Thickness(0, 5, 0, 0);
             feedback.Visibility = Visibility.Collapsed;
             content.Children.Add(feedback);
-            return new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        }
+
+        void SaveStyle()
+        {
+            if (selected == null) return;
+            try
+            {
+                var saved = WidgetStyles.Save(settings, styleName.Text, selected);
+                refreshing = true;
+                try
+                {
+                    var presets = WidgetStyles.All(settings);
+                    styleChoice.ItemsSource = presets;
+                    styleChoice.SelectedItem = presets.FirstOrDefault(p => p.Id == saved.Id);
+                }
+                finally { refreshing = false; }
+                styleName.Clear();
+                changed("styles");
+                ShowFeedback("Saved “" + saved.Name + "” to the style list.", true);
+            }
+            catch (ArgumentException error) { ShowFeedback(error.Message); }
         }
 
         FrameworkElement ColorRow(string name, ColorField field, bool panel, string[] values)
         {
             Grid row = new Grid { Margin = new Thickness(0, 9, 0, 0) };
             row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Put(row, Text(name, 13, Muted), 0, 0);
@@ -436,7 +666,31 @@ namespace HaloDesk
             field.Input.Margin = new Thickness(5, 0, 0, 0);
             BindCommit(field.Input, delegate { CommitColor(field, panel); });
             Put(row, field.Input, 0, 2);
+            field.Picker = ButtonBase(MakeIcon("pick", Mint, 16), panel ? "Choose panel color" : "Choose text color",
+                CardColor, LineColor, new Thickness(0));
+            field.Picker.Width = 32;
+            field.Picker.Height = 32;
+            field.Picker.Margin = new Thickness(5, 0, 0, 0);
+            field.Picker.ToolTip = "Open color picker";
+            field.Picker.Click += delegate { PickColor(field, panel); };
+            Put(row, field.Picker, 0, 3);
             return row;
+        }
+
+        void PickColor(ColorField field, bool panel)
+        {
+            if (selected == null) return;
+            using (var dialog = new Forms.ColorDialog())
+            {
+                dialog.FullOpen = true;
+                dialog.AnyColor = true;
+                dialog.Color = System.Drawing.ColorTranslator.FromHtml(panel ? selected.Background : selected.Foreground);
+                if (customDialogColors != null) dialog.CustomColors = customDialogColors;
+                if (dialog.ShowDialog(new DialogOwner(this)) != Forms.DialogResult.OK) return;
+                customDialogColors = dialog.CustomColors;
+                field.Input.Text = String.Format(CultureInfo.InvariantCulture, "#{0:X2}{1:X2}{2:X2}", dialog.Color.R, dialog.Color.G, dialog.Color.B);
+                CommitColor(field, panel);
+            }
         }
 
         static FrameworkElement Dimension(string name, TextBox field)
@@ -453,8 +707,8 @@ namespace HaloDesk
 
         void WeatherLocation()
         {
-            weatherPanel.Children.Add(Rule());
-            weatherPanel.Children.Add(Text("Weather location", 14, MainText, FontWeights.SemiBold));
+            weatherPanel.Margin = new Thickness(0, 12, 0, 0);
+            weatherPanel.Children.Add(Text("Weather location", 13, Muted));
             DockPanel entry = new DockPanel { Margin = new Thickness(0, 9, 0, 0) };
             Button apply = ButtonBase(Text("Apply", 13, MainText), "Apply weather location", CardColor, LineColor, new Thickness(10, 3, 10, 3));
             apply.Height = 32;
@@ -468,7 +722,7 @@ namespace HaloDesk
             entry.Children.Add(locationInput);
             weatherPanel.Children.Add(entry);
             WrapPanel details = new WrapPanel { Margin = new Thickness(0, 5, 0, 0) };
-            TextBlock help = Text("City or coordinates · °C", 12, Muted);
+            TextBlock help = Text("City or coordinates", 12, Muted);
             help.Margin = new Thickness(0, 0, 10, 0);
             details.Children.Add(help);
             Button credit = ButtonBase(Text("Weather by Open-Meteo ↗", 12, Mint), "Open Open-Meteo website", Clear, Clear, new Thickness(3, 2, 3, 2));
@@ -479,6 +733,19 @@ namespace HaloDesk
             };
             details.Children.Add(credit);
             weatherPanel.Children.Add(details);
+            DockPanel unitRow = new DockPanel { Margin = new Thickness(0, 7, 0, 0) };
+            unitChoice.ItemsSource = new[] { "Celsius (°C)", "Fahrenheit (°F)" };
+            unitChoice.Width = 145;
+            unitChoice.SelectionChanged += delegate
+            {
+                if (refreshing || unitChoice.SelectedIndex < 0) return;
+                settings.WeatherUnit = unitChoice.SelectedIndex == 1 ? "F" : "C";
+                changed("weather-unit");
+            };
+            DockPanel.SetDock(unitChoice, Dock.Right);
+            unitRow.Children.Add(unitChoice);
+            unitRow.Children.Add(Text("Temperature unit", 13, Muted));
+            weatherPanel.Children.Add(unitRow);
         }
 
         FrameworkElement Footer()
@@ -546,6 +813,7 @@ namespace HaloDesk
             if (panel) selected.Background = value;
             else selected.Foreground = value;
             SyncColor(field, value, true);
+            SyncStyleSelection();
             changed(selected.Id);
         }
 
@@ -584,14 +852,23 @@ namespace HaloDesk
         {
             WidgetSettings next = settings.Widgets.Find(w => w.Id == id);
             if (next == null || selected == next) return;
+            // Clicking a nonactivating widget can select it without moving keyboard focus.
+            if (locationInput.IsKeyboardFocused) CommitLocation();
+            if (background.Input.IsKeyboardFocused) CommitColor(background, true);
+            if (foreground.Input.IsKeyboardFocused) CommitColor(foreground, false);
+            if (widthInput.IsKeyboardFocused) CommitDimension(true);
+            if (heightInput.IsKeyboardFocused) CommitDimension(false);
             selected = next;
+            styleName.Clear();
             ShowFeedback("");
             Sync(true);
+            inspectorScroll.ScrollToTop();
         }
 
-        void ShowFeedback(string message)
+        void ShowFeedback(string message, bool success = false)
         {
             feedback.Text = message;
+            feedback.Foreground = success ? Mint : Paint("#FFC7A7");
             feedback.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
 
@@ -631,14 +908,47 @@ namespace HaloDesk
                 }
                 SyncColor(background, selected.Background, force);
                 SyncColor(foreground, selected.Foreground, force);
+                SyncStyleSelection();
+                fontChoice.SelectedItem = selected.FontName;
+                noPanel.IsChecked = selected.TransparentBackground;
+                panelColorRow.IsEnabled = !selected.TransparentBackground;
+                panelColorRow.Opacity = selected.TransparentBackground ? .48 : 1;
+                layoutHint.Text = selected.TransparentBackground
+                    ? "Drag visible text or an icon to move. Hold Shift and drag to resize."
+                    : "Drag the widget to move. Drag its lower-right corner to resize.";
                 alpha.Value = Math.Round(selected.Opacity * 100);
                 opacityReadout.Text = Math.Round(alpha.Value) + "%";
                 if (force || !widthInput.IsKeyboardFocused) widthInput.Text = Math.Round(selected.Width).ToString();
                 if (force || !heightInput.IsKeyboardFocused) heightInput.Text = Math.Round(selected.Height).ToString();
                 weatherPanel.Visibility = selected.Id == "weather" ? Visibility.Visible : Visibility.Collapsed;
                 if (force || !locationInput.IsKeyboardFocused) locationInput.Text = settings.WeatherLocation ?? "";
+                unitChoice.SelectedIndex = settings.WeatherUnit == "F" ? 1 : 0;
+                clockPanel.Visibility = selected.Id == "clock" ? Visibility.Visible : Visibility.Collapsed;
+                clockDate.IsChecked = selected.ShowClockDate;
+                notePanel.Visibility = selected.Id == "note" ? Visibility.Visible : Visibility.Collapsed;
+                if (selected.Id == "note" && noteInput.Text != (settings.NoteText ?? "")) noteInput.Text = settings.NoteText ?? "";
             }
             finally { refreshing = false; }
+        }
+
+        void SyncStyleSelection()
+        {
+            if (selected == null) return;
+            var current = styleChoice.SelectedItem as WidgetPreset;
+            if (MatchesStyle(current)) return;
+            bool previous = refreshing;
+            refreshing = true;
+            try { styleChoice.SelectedItem = styleChoice.Items.OfType<WidgetPreset>().FirstOrDefault(MatchesStyle); }
+            finally { refreshing = previous; }
+        }
+
+        bool MatchesStyle(WidgetPreset preset)
+        {
+            return preset != null && preset.StyleId == selected.StyleId
+                && String.Equals(preset.FontName, selected.FontName, StringComparison.OrdinalIgnoreCase)
+                && String.Equals(preset.Background, selected.Background, StringComparison.OrdinalIgnoreCase)
+                && String.Equals(preset.Foreground, selected.Foreground, StringComparison.OrdinalIgnoreCase)
+                && preset.TransparentBackground == selected.TransparentBackground;
         }
 
         static void SyncColor(ColorField field, string color, bool force)

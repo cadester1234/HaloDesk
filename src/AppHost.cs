@@ -52,6 +52,8 @@ namespace HaloDesk
             desktop = new Desktop(delegate { if (editing) CloseEditor(); else OpenEditor(); },
                 ToggleVisibility, ForegroundChanged);
             settings = store.Load(desktop.PrimaryArea);
+            data.WeatherUnit = settings.WeatherUnit;
+            data.NoteText = settings.NoteText;
             foreach (var item in settings.Widgets)
             {
                 desktop.FitToScreens(item);
@@ -175,20 +177,35 @@ namespace HaloDesk
 
         private void SettingsChanged(string id)
         {
-            if (id == "weather-location")
+            switch (id)
             {
+            case "weather-location":
                 nextWeather = DateTime.MinValue;
                 data.TemperatureC = null;
                 data.Place = data.Condition = data.WeatherError = "";
+                UpdateCard("weather");
                 Sample();
-            }
-            else
-            {
+                break;
+            case "weather-unit":
+                data.WeatherUnit = settings.WeatherUnit;
+                UpdateCard("weather");
+                break;
+            case "note-text":
+                data.NoteText = settings.NoteText;
+                UpdateCard("note");
+                break;
+            case "styles":
+                break;
+            case "all-appearance":
+                foreach (var window in windows.Values) window.ApplySettings();
+                break;
+            default:
                 var item = settings.Widgets.First(w => w.Id == id);
                 desktop.FitToScreens(item);
                 windows[id].ApplySettings();
                 SyncWindows();
                 if (editing) Desktop.Raise(studio);
+                break;
             }
             QueueSave();
         }
@@ -225,8 +242,10 @@ namespace HaloDesk
             DateTime local = DateTime.Now;
             if (data.Now.Ticks / TimeSpan.TicksPerMinute != local.Ticks / TimeSpan.TicksPerMinute)
             {
+                bool dayChanged = local.Date != data.Now.Date;
                 data.Now = local;
                 UpdateCard("clock");
+                if (dayChanged) UpdateCard("date");
             }
             DateTime now = DateTime.UtcNow;
             if ((windows["cpu"].IsVisible || windows["memory"].IsVisible) && now >= nextSystem)

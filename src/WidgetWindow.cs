@@ -65,14 +65,13 @@ namespace HaloDesk
                 Height = Math.Max(MinHeight, Math.Min(MaxHeight, settings.Height));
             }
             card.ApplyTheme();
+            ApplyInputMode();
         }
 
         public void SetEditing(bool enabled)
         {
             if (!enabled) FinishDrag();
             editing = enabled;
-            card.Editing = enabled;
-            card.InvalidateVisual();
             Cursor = enabled ? Cursors.SizeAll : null;
             ApplyInputMode();
         }
@@ -94,7 +93,7 @@ namespace HaloDesk
             if (source == null) return;
             // WS_EX_TRANSPARENT on a layered window passes mouse input to other processes too.
             int style = GetWindowLong(source.Handle, -20) | 0x08000000 | 0x80;
-            style = editing ? style & ~0x20 : style | 0x20;
+            style = editing && settings.Opacity > 0 ? style & ~0x20 : style | 0x20;
             SetWindowLong(source.Handle, -20, style);
         }
 
@@ -110,7 +109,8 @@ namespace HaloDesk
 
         private bool AtGrip(Point point)
         {
-            return point.X >= ActualWidth - 24 && point.Y >= ActualHeight - 24;
+            return (point.X >= ActualWidth - 24 && point.Y >= ActualHeight - 24)
+                || (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         }
 
         private void StartDrag(object sender, MouseButtonEventArgs e)
@@ -186,14 +186,11 @@ namespace HaloDesk
 
         private sealed class CardSurface : FrameworkElement
         {
-            private static readonly Typeface Normal = new Typeface("Segoe UI");
-            private static readonly Typeface Semibold = new Typeface("Segoe UI Semibold");
-            private static readonly Typeface Light = new Typeface("Segoe UI Light");
+            private Typeface normal, labelFace, valueFace;
             private static readonly Dictionary<string, Geometry> Icons = CreateIcons();
             private readonly WidgetSettings settings;
             private WidgetData data;
             private Brush surface, ink, secondary, track, edge;
-            public bool Editing { get; set; }
 
             public CardSurface(WidgetSettings settings)
             {
@@ -217,6 +214,15 @@ namespace HaloDesk
                 secondary = Solid(primary, .76);
                 track = Solid(primary, .15);
                 edge = Solid(primary, .23);
+                string familyName = String.IsNullOrWhiteSpace(settings.FontName) ? "Segoe UI" : settings.FontName;
+                FontFamily family = new FontFamily(familyName);
+                bool bold = settings.StyleId == "gamer";
+                normal = new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+                labelFace = new Typeface(family, FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.SemiBold, FontStretches.Normal);
+                FontWeight valueWeight = bold ? FontWeights.Bold : settings.StyleId == "classic" ? FontWeights.Light : FontWeights.Normal;
+                valueFace = new Typeface(family, FontStyles.Normal, valueWeight, FontStretches.Normal);
+                // Applying opacity once to the whole surface also scales borders and overlapping marks together.
+                Opacity = Math.Max(0, Math.Min(1, settings.Opacity));
                 InvalidateVisual();
             }
 
@@ -239,40 +245,73 @@ namespace HaloDesk
             protected override void OnRender(DrawingContext dc)
             {
                 base.OnRender(dc);
-                if (ActualWidth < 2 || ActualHeight < 2 || surface == null) return;
+                if (ActualWidth < 2 || ActualHeight < 2 || surface == null || Opacity == 0) return;
                 // Preserve the typography's proportions while allowing independent width and height changes.
                 double scale = Math.Min(ActualWidth / 224, ActualHeight / 112);
+                // Extra notepad area should reveal more lines, without enlarging the text.
+                if (settings.Id == "note") scale = Math.Min(1, scale);
                 double w = ActualWidth / scale;
                 double h = ActualHeight / scale;
-                double mid = (h - 112) / 2;
-                Rect bounds = new Rect(.5, .5, w - 1, h - 1);
+                double mid = settings.Id == "note" ? 0 : (h - 112) / 2;
                 dc.PushTransform(new ScaleTransform(scale, scale));
-                double opacity = Math.Max(0, Math.Min(1, settings.Opacity));
-                dc.PushOpacity(Editing ? Math.Max(.36, opacity) : opacity);
-                dc.DrawRoundedRectangle(surface, new Pen(edge, 1), bounds, 12, 12);
+                if (!settings.TransparentBackground) DrawPanel(dc, w, h);
                 dc.PushTransform(new TranslateTransform(0, mid));
-                DrawContents(dc, w);
+                DrawContents(dc, w, h);
                 dc.Pop();
-                dc.Pop();
-                if (Editing)
-                {
-                    dc.DrawRoundedRectangle(null, new Pen(secondary, 1.5), bounds, 12, 12);
-                    Pen handle = RoundPen(ink, 1.5);
-                    dc.DrawLine(handle, new Point(w - 15, h - 6), new Point(w - 6, h - 15));
-                    dc.DrawLine(handle, new Point(w - 10, h - 6), new Point(w - 6, h - 10));
-                }
                 dc.Pop();
             }
 
-            private void DrawContents(DrawingContext dc, double w)
+            private void DrawPanel(DrawingContext dc, double w, double h)
+            {
+                var bounds = new Rect(.5, .5, w - 1, h - 1);
+                var border = new Pen(edge, 1);
+                switch (settings.StyleId)
+                {
+                    case "cyberpunk":
+                        var panel = new StreamGeometry();
+                        using (var path = panel.Open())
+                        {
+                            path.BeginFigure(new Point(10, .75), true, true);
+                            path.PolyLineTo(new[] { new Point(w - .75, .75), new Point(w - .75, h - 12),
+                                new Point(w - 12, h - .75), new Point(.75, h - .75), new Point(.75, 10) }, true, false);
+                        }
+                        dc.DrawGeometry(surface, new Pen(secondary, 1.25), panel);
+                        dc.DrawRectangle(ink, null, new Rect(15, .75, 31, 2));
+                        break;
+                    case "cozy":
+                        dc.DrawRoundedRectangle(surface, border, bounds, 20, 20);
+                        dc.DrawRoundedRectangle(null, border, new Rect(4.5, 4.5, w - 9, h - 9), 16, 16);
+                        break;
+                    case "gamer":
+                        dc.DrawRoundedRectangle(surface, border, bounds, 5, 5);
+                        dc.DrawRoundedRectangle(ink, null, new Rect(1, 13, 3, h - 26), 1.5, 1.5);
+                        var stripe = new Pen(edge, 3);
+                        for (int i = 0; i < 3; i++)
+                            dc.DrawLine(stripe, new Point(w - 15 - i * 6, 10), new Point(w - 20 - i * 6, 19));
+                        break;
+                    case "office":
+                        dc.DrawRoundedRectangle(surface, border, bounds, 3, 3);
+                        double dividerY = (settings.Id == "note" ? 0 : (h - 112) / 2) + 32;
+                        dc.DrawLine(border, new Point(16, dividerY), new Point(w - 16, dividerY));
+                        break;
+                    default:
+                        dc.DrawRoundedRectangle(surface, border, bounds, 12, 12);
+                        break;
+                }
+            }
+
+            private void DrawContents(DrawingContext dc, double w, double h)
             {
                 string id = settings.Id;
                 DrawIcon(dc, id, 16, 13, 15, secondary);
                 string label = settings.Title ?? id;
-                DrawText(dc, label.ToUpper(CultureInfo.CurrentCulture), 38, 12, 10.5, Semibold, secondary, w - 54);
+                if (settings.StyleId != "cozy" && settings.StyleId != "office") label = label.ToUpper(CultureInfo.CurrentCulture);
+                DrawText(dc, label, 38, 12, 10.5, labelFace, secondary, w - 54);
                 switch (id)
                 {
                     case "clock": DrawClock(dc, w); break;
+                    case "date": DrawDate(dc, w); break;
+                    case "note": DrawNote(dc, w, h); break;
                     case "weather": DrawWeather(dc, w); break;
                     case "cpu": DrawUsage(dc, w, false); break;
                     case "memory": DrawUsage(dc, w, true); break;
@@ -283,33 +322,65 @@ namespace HaloDesk
 
             private void DrawClock(DrawingContext dc, double w)
             {
-                DateTime now = data == null || data.Now == default(DateTime) ? DateTime.Now : data.Now;
+                DateTime now = CurrentTime();
                 CultureInfo culture = CultureInfo.CurrentCulture;
                 bool uses24Hour = culture.DateTimeFormat.ShortTimePattern.Contains("H");
                 string time = now.ToString(uses24Hour ? "HH:mm" : "h:mm", culture);
-                double end = DrawText(dc, time, 15, 26, 43, Light, ink, w - 38);
+                double offset = settings.ShowClockDate ? 0 : 11;
+                double end = DrawText(dc, time, 15, 26 + offset, 43, valueFace, ink, w - 38);
                 if (!uses24Hour)
-                    DrawText(dc, now.ToString("tt", culture), end + 7, 57, 12, Semibold, secondary, w - end - 22);
-                DrawText(dc, now.ToString("dddd, MMMM d", culture), 17, 84, 12, Normal, secondary, w - 34);
+                    DrawText(dc, now.ToString("tt", culture), end + 7, 57 + offset, 12, labelFace, secondary, w - end - 22);
+                if (settings.ShowClockDate)
+                    DrawText(dc, now.ToString("dddd, MMMM d", culture), 17, 84, 12, normal, secondary, w - 34);
+            }
+
+            private DateTime CurrentTime()
+            {
+                return data == null || data.Now == default(DateTime) ? DateTime.Now : data.Now;
+            }
+
+            private void DrawDate(DrawingContext dc, double w)
+            {
+                DateTime now = CurrentTime();
+                CultureInfo culture = CultureInfo.CurrentCulture;
+                double end = DrawText(dc, now.ToString("%d", culture), 15, 36, 43, valueFace, ink, 75);
+                double x = end + 13;
+                DrawText(dc, now.ToString("dddd", culture), x, 48, 16, labelFace, ink, w - x - 16);
+                DrawText(dc, now.ToString("Y", culture), x, 74, 12, normal, secondary, w - x - 16);
+            }
+
+            private void DrawNote(DrawingContext dc, double w, double h)
+            {
+                string value = data == null ? null : data.NoteText;
+                bool empty = String.IsNullOrEmpty(value);
+                var text = new FormattedText(empty ? "Write a note in Studio" : value, CultureInfo.CurrentCulture,
+                    FlowDirection.LeftToRight, normal, 15, empty ? secondary : ink, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                text.MaxTextWidth = w - 34;
+                text.MaxTextHeight = h - 50;
+                text.Trimming = TextTrimming.WordEllipsis;
+                dc.DrawText(text, new Point(17, 38));
             }
 
             private void DrawWeather(DrawingContext dc, double w)
             {
                 double? temp = data == null ? null : data.TemperatureC;
+                bool fahrenheit = data != null && data.WeatherUnit == "F";
+                string unit = fahrenheit ? "°F" : "°C";
                 if (temp.HasValue)
                 {
+                    if (fahrenheit) temp = temp.Value * 9.0 / 5.0 + 32;
                     double end = DrawNumber(dc, FormatNumber(temp), 16, w - 85);
-                    DrawText(dc, "°C", end + 2, 40, 17, Normal, secondary, 30);
+                    DrawText(dc, unit, end + 2, 40, 17, normal, secondary, 30);
                     DrawIcon(dc, ConditionIcon(data.WeatherCode), w - 54, 35, 34, ink);
                     string description = String.Join(" · ", Nonempty(data.Place, data.Condition));
-                    DrawText(dc, description, 17, 84, 12, Normal, secondary, w - 34);
+                    DrawText(dc, description, 17, 84, 12, normal, secondary, w - 34);
                     return;
                 }
                 DrawNumber(dc, "—", 16, w - 85);
-                DrawText(dc, "°C", 60, 40, 17, Normal, secondary, 32);
+                DrawText(dc, unit, 60, 40, 17, normal, secondary, 32);
                 string error = data == null ? null : data.WeatherError;
                 DrawText(dc, String.IsNullOrWhiteSpace(error) ? "Waiting for weather" : error,
-                    17, 82, 12, Normal, secondary, w - 34);
+                    17, 82, 12, normal, secondary, w - 34);
             }
 
             private static string[] Nonempty(string a, string b)
@@ -334,16 +405,17 @@ namespace HaloDesk
             {
                 double? pct = data == null ? null : (memory ? data.MemoryPercent : data.CpuPercent);
                 double end = DrawNumber(dc, FormatNumber(pct), 16, w - 60);
-                DrawText(dc, "%", end + 4, 49, 17, Normal, secondary, 26);
+                DrawText(dc, "%", end + 4, 49, 17, normal, secondary, 26);
                 // The bar represents the sampled share of all logical processors or physical memory.
                 double span = w - 34;
-                const int segments = 25;
+                int segments = settings.StyleId == "office" || settings.StyleId == "cozy" ? 1 :
+                    settings.StyleId == "gamer" ? 12 : 25;
                 double step = span / segments;
                 double fill = pct.HasValue ? Math.Max(0, Math.Min(1, pct.Value / 100)) * segments : 0;
                 double barY = memory ? 78 : 86;
                 for (int i = 0; i < segments; i++)
                 {
-                    Rect bar = new Rect(17 + i * step, barY, step - 2.4, 5);
+                    Rect bar = new Rect(17 + i * step, barY, segments == 1 ? step : step - 2.4, 5);
                     dc.DrawRoundedRectangle(track, null, bar, 1.4, 1.4);
                     double proportion = Math.Max(0, Math.Min(1, fill - i));
                     if (proportion > 0)
@@ -353,7 +425,7 @@ namespace HaloDesk
                 {
                     string capacity = String.Format(CultureInfo.CurrentCulture, "{0:0.#} / {1:0.#} GiB",
                         data.MemoryUsedGiB.Value, data.MemoryTotalGiB.Value);
-                    DrawText(dc, capacity, 17, 89, 10, Normal, secondary, w - 34);
+                    DrawText(dc, capacity, 17, 89, 10, normal, secondary, w - 34);
                 }
             }
 
@@ -365,15 +437,13 @@ namespace HaloDesk
                 TemperatureColumn(dc, 17, split - 27, "CPU", cpu);
                 TemperatureColumn(dc, split + 13, split - 29, "GPU", gpu);
                 dc.DrawLine(new Pen(track, 1), new Point(split, 39), new Point(split, 85));
-                if (!cpu.HasValue && !gpu.HasValue)
-                    DrawText(dc, "No sensor readings", 17, 88, 10.5, Normal, secondary, w - 34);
             }
 
             private void TemperatureColumn(DrawingContext dc, double x, double width, string label, double? value)
             {
-                DrawText(dc, label, x, 37, 10.5, Semibold, secondary, width);
-                double end = DrawText(dc, FormatNumber(value), x - 1, 49, 29, Light, ink, width - 16);
-                if (value.HasValue) DrawText(dc, "°C", end + 2, 56, 11, Normal, secondary, width - (end - x) - 2);
+                DrawText(dc, label, x, 37, 10.5, labelFace, secondary, width);
+                double end = DrawText(dc, FormatNumber(value), x - 1, 49, 29, valueFace, ink, width - 16);
+                if (value.HasValue) DrawText(dc, "°C", end + 2, 56, 11, normal, secondary, width - (end - x) - 2);
             }
 
             private void DrawDisplay(DrawingContext dc, double w)
@@ -381,10 +451,10 @@ namespace HaloDesk
                 int? hz = data == null ? null : data.RefreshHz;
                 double end = DrawNumber(dc, hz.HasValue ? hz.Value.ToString(CultureInfo.CurrentCulture) : "—",
                     16, w - 64);
-                DrawText(dc, "Hz", end + 6, 49, 17, Normal, secondary, 36);
+                DrawText(dc, "Hz", end + 6, 49, 17, normal, secondary, 36);
                 string display = data == null ? null : data.DisplayName;
                 DrawText(dc, String.IsNullOrWhiteSpace(display) ? "Display refresh rate" : display,
-                    17, 84, 12, Normal, secondary, w - 34);
+                    17, 84, 12, normal, secondary, w - 34);
             }
 
             private static string FormatNumber(double? value)
@@ -394,7 +464,7 @@ namespace HaloDesk
 
             private double DrawNumber(DrawingContext dc, string text, double x, double maxWidth)
             {
-                return DrawText(dc, text, x, 29, 39, Light, ink, maxWidth);
+                return DrawText(dc, text, x, 29, 39, valueFace, ink, maxWidth);
             }
 
             private double DrawText(DrawingContext dc, string value, double x, double y, double size,
@@ -432,6 +502,8 @@ namespace HaloDesk
                 const string cloud = "M6.4,18 A4.3,4.3 0 1 1 7,9.5 A6,6 0 0 1 18.4,9.8 A4.1,4.1 0 0 1 18.2,18 Z";
                 Dictionary<string, string> paths = new Dictionary<string, string> {
                     {"clock", "M12,2 A10,10 0 1 1 11.99,2 Z M12,6 V12 L16.5,14.6"},
+                    {"date", "M4,5 H20 Q21,5 21,6 V20 Q21,21 20,21 H4 Q3,21 3,20 V6 Q3,5 4,5 Z M7,3 V7 M17,3 V7 M3,10 H21 M7,14 H10 M13,14 H16 M7,17 H10"},
+                    {"note", "M5,3 H19 V16 L14,21 H5 Z M14,21 V16 H19 M8,8 H16 M8,11 H15"},
                     {"weather", cloud},
                     {"cpu", "M6,5 H18 Q19,5 19,6 V18 Q19,19 18,19 H6 Q5,19 5,18 V6 Q5,5 6,5 Z M9,9 H15 V15 H9 Z M8,2 V5 M12,2 V5 M16,2 V5 M8,19 V22 M12,19 V22 M16,19 V22 M2,8 H5 M2,12 H5 M2,16 H5 M19,8 H22 M19,12 H22 M19,16 H22"},
                     {"memory", "M3,6 H21 V16 H3 Z M6,16 V19 M9,16 V19 M12,16 V19 M15,16 V19 M18,16 V19 M6,9 V13 M10,9 V13 M14,9 V13 M18,9 V13"},
