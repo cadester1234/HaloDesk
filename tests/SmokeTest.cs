@@ -13,6 +13,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace HaloDesk
@@ -74,7 +75,7 @@ namespace HaloDesk
                 CloseDesktop(desktop);
                 if (Directory.Exists(directory))
                 {
-                    foreach (string path in new[] { settingsPath, settingsPath + ".fresh" })
+                    foreach (string path in new[] { settingsPath, settingsPath + ".fresh", settingsPath + ".legacy" })
                         foreach (string suffix in new[] { "", ".tmp", ".bak" }) File.Delete(path + suffix);
                     Directory.Delete(directory);
                 }
@@ -86,6 +87,8 @@ namespace HaloDesk
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             var area = SystemParameters.WorkArea;
             var store = new SettingsStore(path);
+            CpuSensorTests.Run();
+            CheckUpgrade(path + ".legacy", area);
             var config = SettingsStore.Defaults(area);
             foreach (WidgetSettings item in config.Widgets) item.Enabled = item.Id == "clock";
             WidgetSettings original = config.Widgets.Single(w => w.Id == "clock");
@@ -137,9 +140,14 @@ namespace HaloDesk
                     VerifyNativeMove(clock);
 
                     Click(Find<Button>(studio, "Edit Clock"));
+                    CheckOpacity(studio, clock);
+                    var styles = Find<ComboBox>(studio, "Widget style");
+                    styles.SelectedItem = styles.Items.Cast<WidgetPreset>().Single(p => p.Id == "cozy");
+                    Find<ComboBox>(studio, "Widget font").SelectedItem = "Consolas";
                     Find<Slider>(studio, "Widget opacity, percent").Value = 43;
                     Click(Find<Button>(studio, "Panel color #293644"));
                     Click(Find<Button>(studio, "Text color #EBC6DC"));
+                    ExerciseNewControls(app, studio, clock);
                     var width = Find<TextBox>(studio, "Widget width");
                     width.Text = "235";
                     width.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, Environment.TickCount, width, studio) {
@@ -175,6 +183,14 @@ namespace HaloDesk
                         restored.Height == original.Height && Math.Abs(restored.Opacity - .43) < .001,
                         "Layout, edited size and opacity survive hide/show and shutdown");
                 Require(restored.Background == "#293644" && restored.Foreground == "#EBC6DC", "Per-widget panel and text colors are saved");
+                Require(!restored.ShowClockDate && saved.WeatherUnit == "F" && saved.NoteText == SampleNote,
+                        "Clock date, weather units and multiline notepad text survive restart");
+                Require(saved.SavedStyles.Count == 1 && saved.SavedStyles[0].Name == "Desk at night",
+                        "Named style survives restart");
+                Require(saved.Widgets.All(w => w.Background == restored.Background && w.Foreground == restored.Foreground &&
+                            w.FontName == "Consolas" && w.StyleId == "cozy" && w.TransparentBackground) &&
+                            saved.Widgets.Single(w => w.Id == "cpu").Opacity == .9,
+                        "Applying a style to all eight widgets preserves their separate opacities");
 
                 using (var restarted = new AppHost(app, path))
                 {
@@ -209,6 +225,105 @@ namespace HaloDesk
                     app.Shutdown();
                 }
             }
+        }
+
+        const string SampleNote = "Raid at eight\r\nBring maps & extra keys.";
+
+        private static void CheckUpgrade(string path, Rect area)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, "{\"Version\":1,\"Visible\":false,\"WeatherLocation\":\"Rome\",\"Widgets\":["
+                + "{\"Id\":\"clock\",\"Enabled\":true,\"Opacity\":0,\"Width\":250,\"Height\":120,\"X\":7,\"Y\":11,"
+                + "\"Background\":\"#012345\",\"Foreground\":\"#FEDCBA\"}]}");
+            var upgraded = new SettingsStore(path).Load(area);
+            var clock = upgraded.Widgets.First(w => w.Id == "clock");
+            Require(!upgraded.Visible && clock.Opacity == 0 && clock.X == 7 && clock.Y == 11 && clock.Width == 250 &&
+                    clock.Height == 120 && clock.Background == "#012345" && clock.Foreground == "#FEDCBA",
+                    "A 1.0 layout retains exact colors, opacity, position and visibility");
+            Require(clock.ShowClockDate && clock.StyleId == "classic" && !clock.TransparentBackground &&
+                    upgraded.WeatherUnit == "C" && upgraded.WeatherLocation == "Rome" &&
+                    upgraded.Widgets.Where(w => w.Id == "note" || w.Id == "date").Count(w => !w.Enabled) == 2,
+                    "Upgrading keeps the original clock date and adds optional date and notepad widgets");
+        }
+
+        private static void CheckOpacity(Studio studio, WidgetWindow clock)
+        {
+            var slider = Find<Slider>(studio, "Widget opacity, percent");
+            clock.UpdateData(new WidgetData { Now = new DateTime(2026, 2, 3, 12, 34, 0) });
+            foreach (int value in new[] { 0, 12, 43, 100 })
+            {
+                slider.Value = value;
+                Drain();
+                var editing = Pixels(clock);
+                clock.SetEditing(false);
+                Drain();
+                var locked = Pixels(clock);
+                Require(editing.SequenceEqual(locked), "Studio and locked card pixels match at " + value + "%");
+                byte maxAlpha = 0;
+                for (int i = 3; i < editing.Length; i += 4) maxAlpha = Math.Max(maxAlpha, editing[i]);
+                Require(Math.Abs(maxAlpha - 255 * value / 100.0) <= 2, "Rendered alpha matches " + value + "%");
+                clock.SetEditing(true);
+            }
+        }
+
+        private static byte[] Pixels(WidgetWindow window)
+        {
+            window.UpdateLayout();
+            int w = (int)window.ActualWidth, h = (int)window.ActualHeight;
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+                dc.DrawRectangle(new VisualBrush(window), null, new Rect(0, 0, w, h));
+            var bitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            var pixels = new byte[w * h * 4];
+            bitmap.CopyPixels(pixels, w * 4, 0);
+            return pixels;
+        }
+
+        private static void SetSwitch(Studio studio, string name, bool value)
+        {
+            var toggle = Find<CheckBox>(studio, name);
+            toggle.IsChecked = value;
+            Click(toggle);
+        }
+
+        private static void ExerciseNewControls(Application app, Studio studio, WidgetWindow clock)
+        {
+            Require(Find<Button>(studio, "Choose panel color").IsEnabled && Find<Button>(studio, "Choose text color").IsEnabled,
+                    "Both color controls expose pickers");
+            Drain();
+            var dated = Pixels(clock);
+            SetSwitch(studio, "Show date on clock", false);
+            Drain();
+            Require(!dated.SequenceEqual(Pixels(clock)), "Toggling the clock date changes the rendered clock");
+            SetSwitch(studio, "Transparent background", true);
+            Drain();
+            var overlay = Pixels(clock);
+            Require(overlay[(5 * (int)clock.ActualWidth + 40) * 4 + 3] == 0 && overlay.Any(p => p != 0),
+                    "Transparent cards retain lettering with fully clear panel pixels");
+            Find<TextBox>(studio, "Style name").Text = "Desk at night";
+            Click(Find<Button>(studio, "Save style"));
+            var styles = Find<ComboBox>(studio, "Widget style");
+            var named = styles.Items.Cast<WidgetPreset>().Single(p => p.Name == "Desk at night");
+            styles.SelectedItem = styles.Items.Cast<WidgetPreset>().Single(p => p.Id == "office");
+            styles.SelectedItem = named;
+            Click(Find<Button>(studio, "Apply style to all widgets"));
+            Click(Find<Button>(studio, "Edit Weather"));
+            Find<ComboBox>(studio, "Weather temperature unit").SelectedIndex = 1;
+            SetSwitch(studio, "Enable Date", true);
+            Drain();
+            Require(VisibleWidgets(app).Any(w => w.Title.EndsWith("Date")), "The standalone date can be enabled independently");
+            SetSwitch(studio, "Enable Date", false);
+            Click(Find<Button>(studio, "Edit Notepad"));
+            SetSwitch(studio, "Enable Notepad", true);
+            Drain();
+            var note = VisibleWidgets(app).Single(w => w.Title.EndsWith("Notepad"));
+            var blank = Pixels(note);
+            Find<TextBox>(studio, "Notepad text").Text = SampleNote;
+            Drain();
+            Require(!blank.SequenceEqual(Pixels(note)), "Typing multiline text in Studio updates the live notepad");
+            SetSwitch(studio, "Enable Notepad", false);
+            Click(Find<Button>(studio, "Edit Clock"));
         }
 
         private static void VerifyNativeMove(WidgetWindow clock)

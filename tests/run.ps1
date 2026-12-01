@@ -16,6 +16,7 @@ $icon = Join-Path $src 'HaloDesk.ico'
 if (Test-Path -LiteralPath $icon) { $arguments += "/resource:$icon,HaloDesk.ico" }
 $arguments += (Get-ChildItem $src -Filter '*.cs' -File).FullName
 $arguments += Join-Path $PSScriptRoot 'SmokeTest.cs'
+$arguments += Join-Path $PSScriptRoot 'CpuSensorTests.cs'
 try {
     & (Join-Path $framework 'csc.exe') @arguments
     if ($LASTEXITCODE) { throw "Test compilation failed ($LASTEXITCODE)." }
