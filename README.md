@@ -4,7 +4,7 @@ A Windows tray app that puts a clock, weather and live PC readings over your des
 
 **[Download HaloDesk.exe](https://github.com/cadester1234/HaloDesk/releases/latest/download/HaloDesk.exe)** · [Releases and checksums](https://github.com/cadester1234/HaloDesk/releases)
 
-![HaloDesk Studio with Network selected, ten widget switches, the style favorite star and the font importer](docs/studio.png)
+![HaloDesk Studio with Temperatures selected and the Set up CPU sensor button](docs/studio.png)
 
 ## Getting started
 
@@ -45,6 +45,7 @@ A layout stores widget switches, positions, sizes, appearance, weather settings 
 | Date | A separate calendar widget with the weekday, day, month and year. It can be enabled and positioned independently of the clock. |
 | Weather | Current conditions in Fahrenheit or Celsius. Select Weather in the studio, enter a city or latitude and longitude, press **Apply**, then choose a unit and enable the widget. Unit changes apply to the current reading immediately. |
 | CPU usage | Processor busy time sampled over a two-second interval. |
+| GPU | The busiest hardware engine on the most active graphics adapter. The card shows its utilization, adapter name and temperature when the driver provides it. Enable this widget in Studio. |
 | Memory | Physical memory in use as a percentage and as used / total GiB. |
 | Temperatures | CPU and GPU readings in °C where the hardware and drivers expose them. A dash indicates a missing reading. |
 | Display | Configured refresh rate in whole Hz for the monitor containing this widget. Move it between monitors to inspect each display. |
@@ -52,9 +53,22 @@ A layout stores widget switches, positions, sizes, appearance, weather settings 
 | Network | Current download and upload throughput for the busiest active adapter, named on the card. Rates update about once a second in B/s, KiB/s, MiB/s or GiB/s. Loopback and tunnel interfaces are excluded. |
 | Frame rate | Presented FPS for the foreground window’s process. The card shows the app name with its reading, or a short status while a reading is unavailable. |
 
-![Ten HaloDesk widgets with sample readings, including network throughput and application FPS](docs/widgets.png)
+![All eleven HaloDesk widgets with sample readings, including GPU utilization, CPU and GPU temperatures, network throughput and application FPS](docs/widgets.png)
 
-GPU temperature comes from the Windows graphics driver on supported hardware. CPU readings come from a running sensor provider. HaloDesk recognizes Libre Hardware Monitor and Open Hardware Monitor WMI sensors, Core Temp’s shared memory, and HWiNFO sensors with **Shared Memory Support** enabled. Core Temp supplies the hottest available core when it reports absolute temperatures. Other providers can supply a package or die reading, depending on the CPU. If there is no usable sensor, the widget displays a dash. [Core Temp](https://www.alcpu.com/CoreTemp/) · [HWiNFO](https://www.hwinfo.com/) · [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
+### CPU temperature
+
+On x64 Windows, open **Studio → Temperatures**, turn the widget on and choose **Set up CPU sensor…**. Approve the Windows prompts to install the signed PawnIO driver and the HaloDesk CPU Sensor service. Both installers are included in HaloDesk.exe. The tray app continues to run as a regular user. Direct monitoring works independently of other monitoring apps and CSV logging. [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/tag/v0.9.6) · [PawnIO](https://pawnio.eu/)
+
+The service reads supported Intel or AMD temperature sensors when HaloDesk requests a sample. A dash means the app has no current reading. You can remove **HaloDesk CPU Sensor** in Windows Settings under **Apps**. PawnIO is a separate entry and might also be used by other software.
+
+HaloDesk can also use CPU-labeled thermal zones or IPMI sensors provided by the PC firmware. If you already use monitoring software, these sources are supported.
+
+- **Core Temp** supplies the hottest available core through its current or legacy shared-memory interface. When Core Temp reports distance to TjMax, HaloDesk uses the socket’s reported junction limit to calculate the temperature in °C. [Core Temp shared-memory documentation](https://www.alcpu.com/CoreTemp/developers.html)
+- **HWiNFO** supplies package, die or core temperatures when **Shared Memory Support** is enabled. HaloDesk also recognizes older AMD package sensors labeled **CPU Package (TSI)** or **CPU 0**. [HWiNFO sensor guidance](https://www.hwinfo.com/forum/threads/cpu-temp-monitoring.827/)
+- **Libre Hardware Monitor** and **Open Hardware Monitor** can supply CPU readings through their Windows Management Instrumentation (WMI) sensors. [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) · [Open Hardware Monitor](https://openhardwaremonitor.org/)
+- **CORSAIR iCUE** can supply a CPU Package reading through **Settings → Sensor Logging**. Select **CPU Package**, choose a short interval such as five seconds and start logging. HaloDesk looks for recent `corsair_cue_*.csv` recordings in Documents. For another folder, select a recording using **Choose log…** in Studio. HaloDesk follows new timestamped recordings in that folder and accepts samples up to two minutes old. [CORSAIR’s sensor logging guide](https://www.corsair.com/us/en/explorer/diy-builder/how-tos/the-complete-guide-to-monitor-cpu-and-system-temperatures-in-icue/)
+
+The GPU widget and the GPU field in Temperatures can use readings from the Windows graphics driver. GPU utilization is the percentage of time the busiest engine is working, whether a game is rendering or an application is decoding video. [Microsoft’s guide to GPU engines](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/)
 
 ### How FPS works
 
@@ -72,11 +86,13 @@ Weather data is provided by Open-Meteo under CC BY 4.0. Location search uses Geo
 
 ## Build and test
 
-Run these commands from the repository root in Windows PowerShell. The build uses the Windows .NET Framework C# compiler and WPF assemblies. It outputs `dist\HaloDesk.exe` without a package restore.
+Run these commands from the repository root on x64 Windows with Windows PowerShell. The build uses the Windows .NET Framework C# compiler and WPF assemblies. On the first build it downloads the pinned WiX 3.14.1 tools to `obj\wix-3.14.1` to package the optional sensor service. Subsequent builds reuse the verified archive. The output is `dist\HaloDesk.exe`.
 
 ```powershell
 .\build.ps1
 .\tests\run.ps1
 ```
 
-The smoke tests create a private Windows desktop and temporary settings. They cover input pass-through, native stacking, shortcuts, layout switching and persistence, local font rendering, favorites, network rates, and FPS event accounting. The build verifies the pinned x64 PresentMon binary and embeds it with its license in HaloDesk.exe. [Upstream PresentMon release](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.0)
+The smoke tests create a private Windows desktop and temporary settings. They cover input pass-through, native stacking, shortcuts, layout switching and persistence, local font rendering, favorites, CPU sensor readings, GPU engine usage, network rates, and FPS event accounting.
+
+The build verifies the pinned PresentMon, PawnIO and sensor-library binaries. The CPU service package includes the original library sources, module sources and licenses. To refresh the checked-in sensor dependencies from their original releases, run `python third_party/CpuSensor/restore.py`. [CPU service notices](third_party/CpuSensor/NOTICE.txt) · [Upstream PresentMon release](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.0)
