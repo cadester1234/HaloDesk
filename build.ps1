@@ -21,6 +21,11 @@ $src = Join-Path $PSScriptRoot 'src'
 $destination = [System.IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir))
 $executable = Join-Path $destination.FullName 'HaloDesk.exe'
 $compiler = Join-Path $framework 'csc.exe'
+$presentMon = Join-Path $PSScriptRoot 'third_party\PresentMon\PresentMon-2.6.0-x64.exe'
+if ((Get-FileHash -LiteralPath $presentMon -Algorithm SHA256).Hash -ne 'B2A706BC6AD475749E3B7E3409263AA1E6906D45BDCF993F6DBC0F660188F1AF') {
+    throw 'The PresentMon binary does not match the pinned Intel release.'
+}
+$presentMonLicense = Join-Path $PSScriptRoot 'third_party\PresentMon\LICENSE.txt'
 
 $compilerArguments = @(
     '/nologo'
@@ -33,6 +38,8 @@ $compilerArguments = @(
     "/win32manifest:$(Join-Path $src 'app.manifest')"
     "/win32icon:$(Join-Path $src 'HaloDesk.ico')"
     "/resource:$(Join-Path $src 'HaloDesk.ico'),HaloDesk.ico"
+    "/resource:$presentMon,HaloDesk.PresentMon.exe"
+    "/resource:$presentMonLicense,HaloDesk.PresentMon.LICENSE.txt"
 )
 
 $references = @(
