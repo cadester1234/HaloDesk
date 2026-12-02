@@ -105,11 +105,20 @@ namespace HaloDesk
         // May wait for an installed WMI provider. Run off the UI thread, at a slower sensor cadence.
         public static TemperatureSnapshot ReadTemperatures()
         {
+            return ReadTemperatures(null);
+        }
+
+        public static TemperatureSnapshot ReadTemperatures(string icueLog)
+        {
             lock (sensorLock)
             {
                 var result = new TemperatureSnapshot { GpuC = GraphicsTemperature.Read() };
                 if (result.GpuC.HasValue)
                     result.Source = "Windows graphics driver";
+                string primarySource;
+                result.CpuC = PrimaryCpuTemperature(icueLog, out primarySource);
+                if (result.CpuC.HasValue)
+                    result.Source = result.Source.Length == 0 ? primarySource : result.Source + " + " + primarySource;
 
                 for (int index = 0; index < MonitorProviders.Length; index++)
                 {
@@ -136,11 +145,29 @@ namespace HaloDesk
                 {
                     string cpuSource;
                     result.CpuC = CpuSensors.Read(out cpuSource);
+                    if (!result.CpuC.HasValue && String.IsNullOrEmpty(icueLog))
+                    {
+                        result.CpuC = IcueCpuTemperature.Read(null);
+                        cpuSource = "Corsair iCUE";
+                    }
                     if (result.CpuC.HasValue)
                         result.Source = result.Source.Length == 0 ? cpuSource : result.Source + " + " + cpuSource;
                 }
                 return result;
             }
+        }
+
+        private static double? PrimaryCpuTemperature(string selectedLog, out string source)
+        {
+            double? value;
+            if (!String.IsNullOrEmpty(selectedLog))
+            {
+                value = IcueCpuTemperature.Read(selectedLog);
+                if (value.HasValue) { source = "Corsair iCUE"; return value; }
+            }
+            value = DirectCpuTemperature.Read();
+            if (value.HasValue) { source = "HaloDesk CPU Sensor"; return value; }
+            return WindowsCpuTemperature.Read(out source);
         }
 
         private static TemperatureSnapshot ReadMonitor(string provider)
@@ -162,7 +189,9 @@ namespace HaloDesk
                     {
                         string parent = Convert.ToString(sensor["Parent"], CultureInfo.InvariantCulture).ToLowerInvariant();
                         string name = Convert.ToString(sensor["Name"], CultureInfo.InvariantCulture).ToLowerInvariant();
-                        double value = Convert.ToDouble(sensor["Value"], CultureInfo.InvariantCulture);
+                        double value;
+                        if (!Double.TryParse(Convert.ToString(sensor["Value"], CultureInfo.InvariantCulture),
+                            NumberStyles.Float, CultureInfo.InvariantCulture, out value)) continue;
                         // A missing reading can be exported as zero. Ignore relative "Distance to TjMax" channels.
                         if (!(value > 0 && value <= 180) || name.Contains("distance"))
                             continue;
@@ -232,31 +261,51 @@ namespace HaloDesk
 
         public static double? Read()
         {
+            double? hottest = null;
+            foreach (var adapter in ReadAdapters())
+                if (adapter.TemperatureC.HasValue && (!hottest.HasValue || adapter.TemperatureC.Value > hottest.Value))
+                    hottest = adapter.TemperatureC;
+            return hottest;
+        }
+
+        internal static List<GpuReading> ReadAdapters()
+        {
+            var readings = new List<GpuReading>();
             var list = new AdapterList { Adapters = new Adapter[16] };
             bool haveHandles = false;
-            int size = Marshal.SizeOf(typeof(AdapterPerformance));
-            IntPtr buffer = Marshal.AllocHGlobal(size);
+            const int registrySize = 4 * 260 * sizeof(char);
+            int performanceSize = Marshal.SizeOf(typeof(AdapterPerformance));
+            IntPtr buffer = Marshal.AllocHGlobal(registrySize);
             try
             {
                 if (D3DKMTEnumAdapters(ref list) != 0)
-                    return null;
+                    return readings;
 
                 haveHandles = true;
-                double? hottest = null;
                 for (int i = 0; i < list.Count && i < list.Adapters.Length; i++)
                 {
-                    Marshal.StructureToPtr(new AdapterPerformance(), buffer, false);
-                    var query = new AdapterQuery { Handle = list.Adapters[i].Handle, Type = 62, Data = buffer, Size = (uint)size };
-                    if (D3DKMTQueryAdapterInfo(ref query) != 0)
-                        continue;
-                    var data = (AdapterPerformance)Marshal.PtrToStructure(buffer, typeof(AdapterPerformance));
-                    double degrees = data.TemperatureDeciC / 10.0;
-                    if (degrees > 0 && degrees <= 180 && (!hottest.HasValue || degrees > hottest.Value))
-                        hottest = degrees;
+                    var adapter = list.Adapters[i];
+                    if (Query(adapter.Handle, 14, buffer, 4) && (Marshal.ReadInt32(buffer) & 5) != 1)
+                        continue; // RenderSupported must be set and SoftwareDevice clear.
+                    string name = "";
+                    if (Query(adapter.Handle, 8, buffer, registrySize))
+                        name = Marshal.PtrToStringUni(buffer, 260).Split('\0')[0].Trim();
+                    int physicalCount = Query(adapter.Handle, 30, buffer, 4) ? Marshal.ReadInt32(buffer) : 1;
+                    for (uint physical = 0; physical < Math.Max(1, Math.Min(32, physicalCount)); physical++)
+                    {
+                        var reading = new GpuReading { Name = name, Key = GpuReading.AdapterKey(adapter.LuidHigh, adapter.LuidLow, physical) };
+                        Marshal.StructureToPtr(new AdapterPerformance { PhysicalAdapterIndex = physical }, buffer, false);
+                        if (Query(adapter.Handle, 62, buffer, performanceSize))
+                        {
+                            var data = (AdapterPerformance)Marshal.PtrToStructure(buffer, typeof(AdapterPerformance));
+                            double degrees = data.TemperatureDeciC / 10.0;
+                            if (degrees > 0 && degrees <= 180) reading.TemperatureC = degrees;
+                        }
+                        readings.Add(reading);
+                    }
                 }
-                return hottest;
             }
-            catch (EntryPointNotFoundException) { return null; }
+            catch (EntryPointNotFoundException) { }
             finally
             {
                 if (haveHandles)
@@ -266,6 +315,13 @@ namespace HaloDesk
                 }
                 Marshal.FreeHGlobal(buffer);
             }
+            return readings;
+        }
+
+        private static bool Query(uint handle, uint type, IntPtr buffer, int size)
+        {
+            var query = new AdapterQuery { Handle = handle, Type = type, Data = buffer, Size = (uint)size };
+            return D3DKMTQueryAdapterInfo(ref query) == 0;
         }
     }
 
@@ -362,7 +418,7 @@ namespace HaloDesk
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.Timeout = 8000;
             request.ReadWriteTimeout = 8000;
-            request.UserAgent = "HaloDesk/1.2";
+            request.UserAgent = "HaloDesk/1.3";
             request.Accept = "application/json";
             request.AllowAutoRedirect = false;
             using (var response = request.GetResponse())

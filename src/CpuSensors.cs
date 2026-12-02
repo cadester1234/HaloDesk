@@ -13,7 +13,9 @@ namespace HaloDesk
         internal static double? Read(out string source)
         {
             double? result = ReadMap("CoreTempMappingObjectEx", ReadCoreTemp)
-                ?? ReadMap(@"Global\CoreTempMappingObjectEx", ReadCoreTemp);
+                ?? ReadMap(@"Global\CoreTempMappingObjectEx", ReadCoreTemp)
+                ?? ReadMap("CoreTempMappingObject", ReadCoreTemp)
+                ?? ReadMap(@"Global\CoreTempMappingObject", ReadCoreTemp);
             if (result.HasValue) { source = "Core Temp (hottest core)"; return result; }
             result = ReadMap(@"Global\HWiNFO_SENS_SM2", ReadHwinfo);
             source = result.HasValue ? "HWiNFO" : "";
@@ -39,19 +41,32 @@ namespace HaloDesk
         // https://www.alcpu.com/CoreTemp/developers.html
         internal static double? ReadCoreTemp(MemoryMappedViewAccessor view)
         {
-            const int coreCount = 1536, socketCount = 1540, temperatures = 1544;
+            const int junctionLimits = 1024, coreCount = 1536, socketCount = 1540, temperatures = 1544;
             const int fahrenheit = 2684, distanceToMax = 2685;
             if (view.Capacity <= distanceToMax) return null;
             uint cores = view.ReadUInt32(coreCount), sockets = view.ReadUInt32(socketCount);
             long count = (long)cores * sockets;
             if (cores > 256 || sockets > 128 || count < 1 || count > 256) return null;
-            if (view.ReadByte(distanceToMax) != 0) return null;
+            bool isDistance = view.ReadByte(distanceToMax) != 0;
             bool inFahrenheit = view.ReadByte(fahrenheit) != 0;
             double? hottest = null;
             for (int i = 0; i < count; i++)
             {
                 double value = view.ReadSingle(temperatures + 4 * i);
-                if (inFahrenheit) value = (value - 32) / 1.8;
+                if (isDistance)
+                {
+                    // Core Temp indexes TjMax by socket, and temperatures by socket then core.
+                    double limit = view.ReadUInt32(junctionLimits + 4L * (i / cores));
+                    if (inFahrenheit)
+                    {
+                        limit = (limit - 32) / 1.8;
+                        value /= 1.8; // A temperature difference has no 32-degree offset.
+                    }
+                    // Older producers sometimes supplied a Celsius TjMax even in Fahrenheit mode.
+                    if (limit < 55 || limit > 150 || value < 0) continue;
+                    value = limit - value;
+                }
+                else if (inFahrenheit) value = (value - 32) / 1.8;
                 if (Valid(value) && (!hottest.HasValue || value > hottest.Value)) hottest = value;
             }
             return hottest;
@@ -123,12 +138,16 @@ namespace HaloDesk
         {
             string name = label.Trim().ToLowerInvariant();
             if (name.Contains("distance") || name.Contains("limit") || name.Contains("tjmax")
-                || name.Contains("critical") || name.Contains("throttl") || name.Contains("vrm")) return 0;
-            if (name == "cpu package" || name == "cpu (tctl/tdie)" || name == "core (tctl/tdie)" || name == "core (tdie)"
+                || name.Contains("critical") || name.Contains("throttl") || name.Contains("vrm")
+                || name.Contains("gt core") || name.Contains("gpu") || name.Contains("uncore")) return 0;
+            if (name == "cpu package" || name == "cpu package (tsi)" || name == "cpu (tdie)"
+                || name == "cpu (tctl/tdie)" || name == "core (tctl/tdie)" || name == "core (tdie)"
                 || name == "cpu die (average)" || name == "cpu die" || name == "package") return 3;
             if (name.Contains("ccd") || name.Contains("tctl") || name.Contains("tdie") || name.Contains("core max")
                 || name.Contains("core average") || name.Contains("cores average")) return 2;
-            return name.Contains("core") || name == "cpu" ? 1 : 0;
+            uint socket;
+            bool numberedCpu = name.StartsWith("cpu ", StringComparison.Ordinal) && UInt32.TryParse(name.Substring(4), out socket);
+            return name.Contains("core") || name == "cpu" || numberedCpu ? 1 : 0;
         }
 
         private static bool Valid(double value) { return value > 0 && value < 180; }

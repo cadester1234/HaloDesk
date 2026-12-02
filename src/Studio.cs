@@ -175,6 +175,10 @@ namespace HaloDesk
         readonly StackPanel weatherPanel = new StackPanel();
         readonly StackPanel clockPanel = new StackPanel();
         readonly StackPanel notePanel = new StackPanel();
+        readonly DockPanel sensorPanel = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+        readonly TextBlock sensorLogName = Text("", 12, Muted);
+        Button resetSensorLog, directSensorSetup;
+        bool installingSensor;
         readonly ComboBox styleChoice = Choice("Widget style");
         readonly ComboBox fontChoice = Choice("Widget font");
         readonly TextBlock favoriteStar = Text("☆", 19, Mint);
@@ -376,6 +380,7 @@ namespace HaloDesk
                 case "display": data = "M3,4.7 H21 V16.7 H3 Z M12,17 V20 M8,20 H16"; break;
                 case "network": data = "M6,3 V19 M2,15 L6,19 L10,15 M17,21 V5 M13,9 L17,5 L21,9"; break;
                 case "fps": data = "M2,16 L7,16 L10,7 L14,19 L17,11 L22,11"; break;
+                case "gpu": data = "M2,5 H22 V17 H3 V20 M6,17 V20 H14 V17 M2,2 V17 M16,8 A3,3 0 1 1 15.99,8 M5,9 H9 M5,12 H9"; break;
                 case "check": data = "M4.8,12.4 L9.7,17.2 L19.4,7.2"; break;
                 case "eye-off": data = "M3.2,3.2 L20.8,20.8 M10,5.2 A12.5,12.5 0 0 1 21.8,12 A16.2,16.2 0 0 1 18.6,15.8 M15.3,18.2 C10.2,20.1 4.8,16.8 2.2,12 A17,17 0 0 1 6.4,7.5"; break;
                 default: data = "M2.2,12 C7.2,2.8 16.8,2.8 21.8,12 C16.8,21.2 7.2,21.2 2.2,12 Z M12,8.9 A3.1,3.1 0 1 1 11.99,8.9"; break;
@@ -598,6 +603,56 @@ namespace HaloDesk
             content.Children.Add(notePanel);
             WeatherLocation();
             content.Children.Add(weatherPanel);
+            directSensorSetup = ButtonBase(Text("Set up CPU sensor…", 12, Mint), "Set up direct CPU temperature monitoring", DarkMint, LineColor, new Thickness(9, 3, 9, 3));
+            directSensorSetup.Margin = new Thickness(6, 0, 0, 0);
+            directSensorSetup.Click += delegate { InstallSensor(); };
+            DockPanel.SetDock(directSensorSetup, Dock.Right);
+            sensorPanel.Children.Add(directSensorSetup);
+            var choose = ButtonBase(Text("Choose log…", 12, MainText), "Choose iCUE sensor log", CardColor, LineColor, new Thickness(8, 3, 8, 3));
+            choose.ToolTip = "Choose an optional iCUE sensor log";
+            choose.Click += delegate {
+                var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Choose iCUE sensor log", Filter = "iCUE sensor log (*.csv)|*.csv", CheckFileExists = true };
+                if (dialog.ShowDialog(this) == true) SetSensorLog(dialog.FileName);
+            };
+            DockPanel.SetDock(choose, Dock.Right);
+            sensorPanel.Children.Add(choose);
+            resetSensorLog = ButtonBase(Text("Auto", 12, MainText), "Restore automatic sensor log discovery", CardColor, LineColor, new Thickness(8, 3, 8, 3));
+            resetSensorLog.Margin = new Thickness(0, 0, 6, 0);
+            resetSensorLog.Click += delegate { SetSensorLog(null); };
+            DockPanel.SetDock(resetSensorLog, Dock.Right);
+            sensorPanel.Children.Add(resetSensorLog);
+            sensorLogName.TextTrimming = TextTrimming.CharacterEllipsis;
+            sensorLogName.VerticalAlignment = VerticalAlignment.Center;
+            sensorPanel.Children.Add(sensorLogName);
+            content.Children.Add(sensorPanel);
+        }
+
+        void SetSensorLog(string path)
+        {
+            settings.IcueSensorLog = path;
+            Sync(true);
+            changed("cpu-sensor-log");
+        }
+
+        async void InstallSensor()
+        {
+            if (installingSensor) return;
+            if (MessageBox.Show(this, "Install the PawnIO hardware driver and the HaloDesk CPU Sensor service on this PC?",
+                "Set up direct CPU monitoring", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+            installingSensor = true;
+            directSensorSetup.IsEnabled = false;
+            try
+            {
+                await System.Threading.Tasks.Task.Run((Action)SensorSetup.Install);
+                SetSensorLog(null);
+                ShowFeedback("Direct CPU sensor installed.", true);
+            }
+            catch (System.ComponentModel.Win32Exception error)
+            {
+                ShowFeedback(error.NativeErrorCode == 1223 ? "Sensor setup canceled." : error.Message);
+            }
+            catch (Exception error) { ShowFeedback(error.Message); }
+            finally { installingSensor = false; directSensorSetup.IsEnabled = true; }
         }
 
         void StyleLibrary(StackPanel content)
@@ -1025,6 +1080,13 @@ namespace HaloDesk
                 if (force || !widthInput.IsKeyboardFocused) widthInput.Text = Math.Round(selected.Width).ToString();
                 if (force || !heightInput.IsKeyboardFocused) heightInput.Text = Math.Round(selected.Height).ToString();
                 weatherPanel.Visibility = selected.Id == "weather" ? Visibility.Visible : Visibility.Collapsed;
+                sensorPanel.Visibility = selected.Id == "temps" ? Visibility.Visible : Visibility.Collapsed;
+                bool hasLog = !String.IsNullOrEmpty(settings.IcueSensorLog);
+                sensorLogName.Text = hasLog ? System.IO.Path.GetFileName(settings.IcueSensorLog) : "CPU sensor";
+                sensorLogName.ToolTip = hasLog ? settings.IcueSensorLog : null;
+                resetSensorLog.Visibility = hasLog ? Visibility.Visible : Visibility.Collapsed;
+                if (selected.Id == "temps")
+                    directSensorSetup.Visibility = SensorSetup.Supported && !SensorSetup.Installed ? Visibility.Visible : Visibility.Collapsed;
                 if (force || !locationInput.IsKeyboardFocused) locationInput.Text = settings.WeatherLocation ?? "";
                 unitChoice.SelectedIndex = settings.WeatherUnit == "F" ? 1 : 0;
                 clockPanel.Visibility = selected.Id == "clock" ? Visibility.Visible : Visibility.Collapsed;

@@ -322,6 +322,7 @@ namespace HaloDesk
                     case "cpu": DrawUsage(dc, w, false); break;
                     case "memory": DrawUsage(dc, w, true); break;
                     case "temps": DrawTemperatures(dc, w); break;
+                    case "gpu": DrawGpu(dc, w); break;
                     case "display": DrawDisplay(dc, w); break;
                     case "network": DrawNetwork(dc, w); break;
                     case "fps": DrawFps(dc, w); break;
@@ -442,16 +443,26 @@ namespace HaloDesk
                 double? cpu = data == null ? null : data.CpuC;
                 double? gpu = data == null ? null : data.GpuC;
                 double split = w / 2;
-                TemperatureColumn(dc, 17, split - 27, "CPU", cpu);
-                TemperatureColumn(dc, split + 13, split - 29, "GPU", gpu);
+                MetricColumn(dc, 17, split - 27, "CPU", cpu, "°C");
+                MetricColumn(dc, split + 13, split - 29, "GPU", gpu, "°C");
                 dc.DrawLine(new Pen(track, 1), new Point(split, 39), new Point(split, 85));
             }
 
-            private void TemperatureColumn(DrawingContext dc, double x, double width, string label, double? value)
+            private void DrawGpu(DrawingContext dc, double w)
+            {
+                var gpu = data == null ? null : data.Gpu;
+                double split = w / 2;
+                MetricColumn(dc, 17, split - 24, "Usage", gpu == null ? null : gpu.UsagePercent, "%");
+                MetricColumn(dc, split + 6, split - 23, "Temperature", gpu == null ? null : gpu.TemperatureC, "°C");
+                DrawText(dc, gpu == null || String.IsNullOrWhiteSpace(gpu.Name) ? "Graphics adapter" : gpu.Name,
+                    17, 88, 11, normal, secondary, w - 34);
+            }
+
+            private void MetricColumn(DrawingContext dc, double x, double width, string label, double? value, string unit)
             {
                 DrawText(dc, label, x, 37, 10.5, labelFace, secondary, width);
                 double end = DrawText(dc, FormatNumber(value), x - 1, 49, 29, valueFace, ink, width - 16);
-                if (value.HasValue) DrawText(dc, "°C", end + 2, 56, 11, normal, secondary, width - (end - x) - 2);
+                if (value.HasValue) DrawText(dc, unit, end + 2, 56, 11, normal, secondary, width - (end - x) - 2);
             }
 
             private void DrawDisplay(DrawingContext dc, double w)
@@ -533,6 +544,7 @@ namespace HaloDesk
                     {"note", "M5,3 H19 V16 L14,21 H5 Z M14,21 V16 H19 M8,8 H16 M8,11 H15"},
                     {"weather", cloud},
                     {"network", "M6,3 V19 M2,15 L6,19 L10,15 M17,21 V5 M13,9 L17,5 L21,9"},
+                    {"gpu", "M2,5 H22 V17 H3 V20 M6,17 V20 H14 V17 M2,2 V17 M16,8 A3,3 0 1 1 15.99,8 M5,9 H9 M5,12 H9"},
                     {"fps", "M2,16 L7,16 L10,7 L14,19 L17,11 L22,11"},
                     {"cpu", "M6,5 H18 Q19,5 19,6 V18 Q19,19 18,19 H6 Q5,19 5,18 V6 Q5,5 6,5 Z M9,9 H15 V15 H9 Z M8,2 V5 M12,2 V5 M16,2 V5 M8,19 V22 M12,19 V22 M16,19 V22 M2,8 H5 M2,12 H5 M2,16 H5 M19,8 H22 M19,12 H22 M19,16 H22"},
                     {"memory", "M3,6 H21 V16 H3 Z M6,16 V19 M9,16 V19 M12,16 V19 M15,16 V19 M18,16 V19 M6,9 V13 M10,9 V13 M14,9 V13 M18,9 V13"},
