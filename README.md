@@ -4,7 +4,7 @@ A Windows tray app that puts a clock, weather and live PC readings over your des
 
 **[Download HaloDesk.exe](https://github.com/cadester1234/HaloDesk/releases/latest/download/HaloDesk.exe)** · [Releases and checksums](https://github.com/cadester1234/HaloDesk/releases)
 
-![HaloDesk Studio with Temperatures selected and the Set up CPU sensor button](docs/studio.png)
+![HaloDesk Studio with the Network widget selected and its speed unit control visible](docs/studio.png)
 
 ## Getting started
 
@@ -19,7 +19,7 @@ A Windows tray app that puts a clock, weather and live PC readings over your des
 
 The studio and tray menu also have a **Hide overlay / Show overlay** button. Global visibility, individual widget switches and saved positions are independent. Right-click the tray icon for **Start with Windows** or **Exit HaloDesk**. Automatic startup is off by default. A second launch opens the existing instance.
 
-To upgrade, choose **Exit HaloDesk** in the old tray menu, replace the executable, and start the new version. Your current arrangement becomes the Desktop profile.
+To upgrade, choose **Exit HaloDesk** in the old tray menu, replace the executable, and start the new version. Your widget layouts, favorites and linked apps carry over.
 
 ## Appearance
 
@@ -50,10 +50,15 @@ A layout stores widget switches, positions, sizes, appearance, weather settings 
 | Temperatures | CPU and GPU readings in °C where the hardware and drivers expose them. A dash indicates a missing reading. |
 | Display | Configured refresh rate in whole Hz for the monitor containing this widget. Move it between monitors to inspect each display. |
 | Notepad | Type or paste multiline text into the Notepad editor in Studio. The desktop widget updates as you type. Resize it to show more lines. Notes are saved locally with your layout. |
-| Network | Current download and upload throughput for the busiest active adapter, named on the card. Rates update about once a second in B/s, KiB/s, MiB/s or GiB/s. Loopback and tunnel interfaces are excluded. |
-| Frame rate | Presented FPS for the foreground window’s process. The card shows the app name with its reading, or a short status while a reading is unavailable. |
+| Network | Live download and upload speeds for the busiest active adapter, named on the card. Select **Network** in Studio to choose the speed units for both readings. Each layout remembers its choice. |
 
-![All eleven HaloDesk widgets with sample readings, including GPU utilization, CPU and GPU temperatures, network throughput and application FPS](docs/widgets.png)
+![HaloDesk’s ten widgets with sample readings, including GPU utilization, CPU and GPU temperatures, monitor refresh rate and network throughput](docs/widgets.png)
+
+### How network speeds work
+
+While the Network widget is visible, HaloDesk reads the byte counters Windows keeps for each active adapter about once a second. It divides the change in bytes received and sent by the elapsed time, then displays the adapter with the highest combined traffic. The reading includes all apps and local network transfers on that adapter. HaloDesk skips loopback and tunnel interfaces. It reads counters locally without sending test traffic or inspecting packets.
+
+In **Studio → Network → Speed unit**, choose **Auto (bytes/s)** or **Auto (bits/s)** to scale each reading with traffic. The fixed choices are **Kbps**, **Mbps**, **KB/s**, **MB/s**, **KiB/s** and **MiB/s**. A transfer of 1,000,000 bytes per second displays as **8 Mbps**, **1 MB/s** or **0.95 MiB/s**.
 
 ### CPU temperature
 
@@ -70,11 +75,7 @@ HaloDesk can also use CPU-labeled thermal zones or IPMI sensors provided by the 
 
 The GPU widget and the GPU field in Temperatures can use readings from the Windows graphics driver. GPU utilization is the percentage of time the busiest engine is working, whether a game is rendering or an application is decoding video. [Microsoft’s guide to GPU engines](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/)
 
-### How FPS works
-
-Frame rate is optional and starts disabled. On x64 Windows, the bundled Intel PresentMon console tool reads Windows graphics events through Event Tracing for Windows (ETW). HaloDesk measures how often the foreground process presents frames on its most active swap chain. The Display widget separately reports the monitor’s configured refresh rate. Programs that render through a separate process or produce no observable presentations can show a dash. Hiding or disabling the FPS widget stops capture. [Intel PresentMon console documentation](https://github.com/GameTechDev/PresentMon/blob/v2.6.0/README-ConsoleApplication.md)
-
-Capture runs outside the game process and uses no game injection or graphics hooks. Individual games and anti-cheat systems set their own overlay policies. If the card says **Trace access denied**, Windows has denied access to performance tracing. An administrator can grant that access through the **Performance Log Users** group, which takes effect after signing out and back in. HaloDesk runs with your existing account permissions. [Intel’s trace-access guidance](https://github.com/GameTechDev/PresentMon#user-access-denied)
+### Fullscreen compatibility
 
 HaloDesk uses topmost layered desktop windows. Borderless fullscreen keeps games and video on a presentation path that supports desktop overlays. For a game that takes exclusive ownership of the display, select **Borderless Fullscreen** to use the widgets. Windows secure desktops and protected presentation surfaces can also exclude desktop overlays. [Microsoft’s overview of fullscreen presentation](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/for-best-performance--use-dxgi-flip-model)
 
@@ -93,6 +94,6 @@ Run these commands from the repository root on x64 Windows with Windows PowerShe
 .\tests\run.ps1
 ```
 
-The smoke tests create a private Windows desktop and temporary settings. They cover input pass-through, native stacking, shortcuts, layout switching and persistence, local font rendering, favorites, CPU sensor readings, GPU engine usage, network rates, and FPS event accounting.
+The smoke tests create a private Windows desktop and temporary settings. They cover input pass-through, native stacking, shortcuts, layout switching and persistence, local font rendering, favorites, CPU sensor readings, GPU engine usage and network speed units.
 
-The build verifies the pinned PresentMon, PawnIO and sensor-library binaries. The CPU service package includes the original library sources, module sources and licenses. To refresh the checked-in sensor dependencies from their original releases, run `python third_party/CpuSensor/restore.py`. [CPU service notices](third_party/CpuSensor/NOTICE.txt) · [Upstream PresentMon release](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.0)
+The build verifies the pinned PawnIO and sensor-library binaries. The CPU service package includes the original library sources, module sources and licenses. To refresh the checked-in sensor dependencies from their original releases, run `python third_party/CpuSensor/restore.py`. [CPU service notices](third_party/CpuSensor/NOTICE.txt)
