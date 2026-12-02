@@ -26,6 +26,12 @@ if ((Get-FileHash -LiteralPath $presentMon -Algorithm SHA256).Hash -ne 'B2A706BC
     throw 'The PresentMon binary does not match the pinned Intel release.'
 }
 $presentMonLicense = Join-Path $PSScriptRoot 'third_party\PresentMon\LICENSE.txt'
+$pawnSetup = Join-Path $PSScriptRoot 'third_party\PawnIO\PawnIO_setup.exe'
+if ((Get-FileHash -LiteralPath $pawnSetup).Hash -ne '1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032') {
+    throw 'The PawnIO installer does not match the pinned vendor release.'
+}
+$obj = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot 'obj')).FullName
+$sensorMsi = Join-Path $obj ('HaloDeskCpuSensor-' + [Guid]::NewGuid().ToString('N') + '.msi')
 
 $compilerArguments = @(
     '/nologo'
@@ -40,6 +46,8 @@ $compilerArguments = @(
     "/resource:$(Join-Path $src 'HaloDesk.ico'),HaloDesk.ico"
     "/resource:$presentMon,HaloDesk.PresentMon.exe"
     "/resource:$presentMonLicense,HaloDesk.PresentMon.LICENSE.txt"
+    "/resource:$sensorMsi,HaloDesk.CpuSensor.msi"
+    "/resource:$pawnSetup,HaloDesk.PawnIOSetup.exe"
 )
 
 $references = @(
@@ -59,8 +67,11 @@ foreach ($reference in $references) {
 
 $sourceFiles = Get-ChildItem -LiteralPath $src -Filter '*.cs' -File | Sort-Object Name
 $compilerArguments += $sourceFiles.FullName
-& $compiler @compilerArguments
-if ($LASTEXITCODE -ne 0) {
-    throw "The C# compiler returned exit code $LASTEXITCODE."
+try {
+    & (Join-Path $PSScriptRoot 'cpu-service\package.ps1') -OutFile $sensorMsi
+    & $compiler @compilerArguments
+    if ($LASTEXITCODE -ne 0) { throw "The C# compiler returned exit code $LASTEXITCODE." }
+    Write-Output "Built $executable"
+} finally {
+    if (Test-Path -LiteralPath $sensorMsi) { Remove-Item -LiteralPath $sensorMsi }
 }
-Write-Output "Built $executable"

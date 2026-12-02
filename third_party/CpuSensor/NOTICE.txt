@@ -1,0 +1,33 @@
+HaloDesk CPU Sensor third-party notices
+
+LibreHardwareMonitorLib.dll 0.9.6
+Copyright LibreHardwareMonitor contributors and the authors credited in the source.
+Mozilla Public License 2.0. See LibreHardwareMonitor-LICENSE.txt and
+LibreHardwareMonitor-NOTICES.txt. The unmodified .NET Framework 4.7.2 assembly
+comes from the original project's LibreHardwareMonitor.zip release. The included
+LibreHardwareMonitor-0.9.6-source.zip contains its library sources and project
+files from commit 3d331e3370efb858411f19511373eff65a218701.
+https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/tag/v0.9.6
+
+The signed PawnIO modules embedded in the library are from PawnIO.Modules
+0.2.2 by namazso and contributors. Their corresponding sources, build
+instructions and LGPL 2.1 license accompany this package in
+PawnIO.Modules-0.2.2-source.zip. Each embedded module matches the signed
+module from the upstream 0.2.2 release.
+https://github.com/namazso/PawnIO.Modules/releases/tag/0.2.2
+
+System.Memory 4.6.3, System.Buffers 4.6.1, System.Numerics.Vectors 4.6.1 and
+System.Runtime.CompilerServices.Unsafe 6.1.2
+Copyright Microsoft Corporation, .NET Foundation and contributors. MIT License.
+See DotNet-LICENSE.txt. These are the original Microsoft assemblies distributed
+with LibreHardwareMonitor 0.9.6.
+https://github.com/dotnet/maintenance-packages
+
+PawnIO Setup 2.2.0
+Copyright 2026 namazso <admin@namazso.eu>. HaloDesk distributes the official
+installer unmodified under the author's redistribution permission. The binary
+edition is proprietary. The installer and its terms are separate from the
+open-source sensor modules. Its SHA-256 is
+1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032.
+https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0
+https://github.com/namazso/PawnIO.Modules/wiki/Using-PawnIO-Modules#licensing-considerations

@@ -88,6 +88,10 @@ namespace HaloDesk
             var area = SystemParameters.WorkArea;
             var store = new SettingsStore(path);
             CpuSensorTests.Run();
+            IcueCpuTemperatureTests.Run();
+            WindowsCpuTemperatureTests.Run(Require);
+            DirectCpuProtocolTests.Run(Require);
+            GpuMonitorTests.Run(Require);
             NetworkMonitorTests.Run(Require);
             FpsTests.Run();
             AppProfileTests.Run();
@@ -359,6 +363,19 @@ namespace HaloDesk
             Drain();
             Require(!blank.SequenceEqual(Pixels(note)), "Typing multiline text in Studio updates the live notepad");
             SetSwitch(studio, "Enable Notepad", false);
+            Click(Find<Button>(studio, "Edit Temperatures"));
+            Require(Find<Button>(studio, "Choose iCUE sensor log").IsVisible, "The temperature inspector can link a local iCUE export");
+            Click(Find<Button>(studio, "Edit GPU"));
+            SetSwitch(studio, "Enable GPU", true);
+            Drain();
+            var gpu = VisibleWidgets(app).Single(w => w.Title.EndsWith("GPU"));
+            gpu.UpdateData(new WidgetData { Gpu = new GpuReading { Name = "Test GPU", UsagePercent = 72, TemperatureC = 46 } });
+            gpu.UpdateLayout();
+            string gpuText = String.Concat(DrawingLeaves(VisualTreeHelper.GetDrawing((Visual)gpu.Content)).OfType<GlyphRunDrawing>()
+                .SelectMany(d => d.GlyphRun.Characters));
+            Require(gpuText.Contains("72") && gpuText.Contains("%") && gpuText.Contains("46") && gpuText.Contains("°C") && gpuText.Contains("Test GPU"),
+                "The GPU widget renders usage, temperature and adapter name together");
+            SetSwitch(studio, "Enable GPU", false);
             Click(Find<Button>(studio, "Edit Clock"));
         }
 

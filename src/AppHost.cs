@@ -21,6 +21,9 @@ namespace HaloDesk
         private PcMetrics metrics = new PcMetrics();
         private readonly FpsMonitor fps = new FpsMonitor();
         private NetworkMonitor network;
+        private GpuMonitor gpu;
+        private bool gpuBusy;
+        private DateTime nextGpu;
         private AppProfileManager profiles;
         private bool networkBusy;
         private DateTime nextNetwork;
@@ -200,6 +203,12 @@ namespace HaloDesk
                 break;
             case "profiles":
                 break;
+            case "cpu-sensor-log":
+                data.CpuC = null;
+                nextTemp = DateTime.MinValue;
+                UpdateCard("temps");
+                Sample();
+                break;
             case "weather-location":
                 weatherLocation = settings.WeatherLocation;
                 nextWeather = DateTime.MinValue;
@@ -242,6 +251,7 @@ namespace HaloDesk
                 if (!show && window.IsVisible) window.Hide();
             }
             visibilityAction.Text = settings.Visible ? "Hide overlay" : "Show overlay";
+            if (!windows["gpu"].IsVisible) StopGpu();
             if (!windows["network"].IsVisible)
             {
                 network = null;
@@ -282,6 +292,7 @@ namespace HaloDesk
                 if (dayChanged) UpdateCard("date");
             }
             DateTime now = DateTime.UtcNow;
+            if (windows["gpu"].IsVisible && !gpuBusy && now >= nextGpu) ReadGpu();
             if (windows["network"].IsVisible && !networkBusy && now >= nextNetwork) ReadNetwork();
             if (windows["fps"].IsVisible) ReadFps();
             if ((windows["cpu"].IsVisible || windows["memory"].IsVisible) && now >= nextSystem)
@@ -332,17 +343,48 @@ namespace HaloDesk
             UpdateCard("fps");
         }
 
+        private void StopGpu()
+        {
+            if (gpu == null) return;
+            if (!gpuBusy) gpu.Dispose();
+            gpu = null;
+            data.Gpu = new GpuReading();
+            nextGpu = DateTime.MinValue;
+        }
+
+        private async void ReadGpu()
+        {
+            if (gpu == null) gpu = new GpuMonitor();
+            var sampler = gpu;
+            gpuBusy = true;
+            nextGpu = DateTime.UtcNow.AddMilliseconds(1500);
+            try
+            {
+                var reading = await Task.Run((Func<GpuReading>)sampler.Sample);
+                if (disposed || sampler != gpu) return;
+                data.Gpu = reading;
+                UpdateCard("gpu");
+            }
+            finally
+            {
+                gpuBusy = false;
+                if (sampler != gpu) sampler.Dispose();
+            }
+        }
+
         private async void ReadTemperatures()
         {
             temperatureBusy = true;
+            string log = settings.IcueSensorLog;
+            nextTemp = DateTime.UtcNow.AddSeconds(5);
             try
             {
-                var readings = await Task.Run((Func<TemperatureSnapshot>)PcMetrics.ReadTemperatures);
-                if (disposed) return;
+                var readings = await Task.Run(delegate { return PcMetrics.ReadTemperatures(log); });
+                if (disposed || log != settings.IcueSensorLog) return;
                 data.CpuC = readings.CpuC; data.GpuC = readings.GpuC;
             }
             catch (Exception) { data.CpuC = data.GpuC = null; }
-            finally { temperatureBusy = false; nextTemp = DateTime.UtcNow.AddSeconds(5); }
+            finally { temperatureBusy = false; }
             if (!disposed && windows["temps"].IsVisible) windows["temps"].UpdateData(data);
         }
 
@@ -485,6 +527,7 @@ namespace HaloDesk
             disposed = true;
             tick.Stop(); raiseTimer.Stop();
             fps.Dispose();
+            StopGpu();
             SystemEvents.DisplaySettingsChanged -= DisplayChanged;
             if (desktop != null) desktop.Dispose();
             foreach (var w in windows.Values) w.Close();

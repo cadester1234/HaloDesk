@@ -38,6 +38,7 @@ namespace HaloDesk
             NoteText = "";
         }
         public string WeatherUnit { get; set; }
+        public string IcueSensorLog { get; set; }
         public string NoteText { get; set; }
         public List<WidgetPreset> SavedStyles { get; set; }
         public List<string> FavoriteStyleIds { get; set; }
@@ -54,6 +55,7 @@ namespace HaloDesk
         public double? CpuPercent, MemoryPercent, MemoryUsedGiB, MemoryTotalGiB, CpuC, GpuC, TemperatureC;
         public int? RefreshHz;
         internal NetworkReading Network = new NetworkReading();
+        internal GpuReading Gpu = new GpuReading();
         public double? Fps;
         public string FpsCaption = "";
         public int WeatherCode = -1;
@@ -71,14 +73,14 @@ namespace HaloDesk
 
         internal static OverlaySettings Defaults(Rect workArea)
         {
-            string[] ids = { "clock", "date", "weather", "cpu", "memory", "temps", "display", "note", "network", "fps" };
-            string[] titles = { "Clock", "Date", "Weather", "CPU usage", "Memory", "Temperatures", "Display", "Notepad", "Network", "Frame rate" };
-            string[] colors = { "#B3EBD0", "#C5DCC8", "#B3D7F5", "#A9E0BE", "#C5BEF2", "#EFC4A4", "#AED3EA", "#F5DFAC", "#9CDAD4", "#E5C4ED" };
+            string[] ids = { "clock", "date", "weather", "cpu", "memory", "temps", "display", "note", "network", "fps", "gpu" };
+            string[] titles = { "Clock", "Date", "Weather", "CPU usage", "Memory", "Temperatures", "Display", "Notepad", "Network", "Frame rate", "GPU" };
+            string[] colors = { "#B3EBD0", "#C5DCC8", "#B3D7F5", "#A9E0BE", "#C5BEF2", "#EFC4A4", "#AED3EA", "#F5DFAC", "#9CDAD4", "#E5C4ED", "#9DD8C8" };
             var settings = new OverlaySettings { Version = 3, Visible = true, WeatherLocation = "", Widgets = new List<WidgetSettings>() };
             double gap = 10, width = 218, height = 100, top = workArea.Top + 20;
             int perColumn = Math.Max(1, (int)((workArea.Height - 30) / (height + gap)));
             // Enabled cards start together. Disabled cards get their own free slots.
-            int[] slots = { 0, 6, 3, 1, 4, 5, 2, 7, 8, 9 };
+            int[] slots = { 0, 6, 3, 1, 4, 5, 2, 7, 8, 9, 10 };
             for (int i = 0; i < ids.Length; i++)
             {
                 int slot = slots[i];
@@ -99,6 +101,10 @@ namespace HaloDesk
             FirstRun = previous == null;
             if (previous == null) return defaults;
             defaults.Visible = previous.Visible;
+            string log = previous.IcueSensorLog;
+            if (!String.IsNullOrWhiteSpace(log) && log.Length < 32767 && log.IndexOfAny(Path.GetInvalidPathChars()) == -1 &&
+                Path.IsPathRooted(log) && String.Equals(Path.GetExtension(log), ".csv", StringComparison.OrdinalIgnoreCase))
+                defaults.IcueSensorLog = log;
             defaults.WeatherUnit = previous.WeatherUnit == "F" ? "F" : "C";
             defaults.NoteText = previous.NoteText ?? "";
             if (defaults.NoteText.Length > OverlaySettings.MaxNoteLength) defaults.NoteText = defaults.NoteText.Substring(0, OverlaySettings.MaxNoteLength);
