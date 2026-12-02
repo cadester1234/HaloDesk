@@ -184,6 +184,8 @@ namespace HaloDesk
         readonly TextBlock favoriteStar = Text("☆", 19, Mint);
         Button favoriteButton;
         readonly ComboBox unitChoice = Choice("Weather temperature unit");
+        readonly ComboBox networkUnitChoice = Choice("Network speed unit");
+        readonly DockPanel networkPanel = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
         readonly TextBox styleName = Field("Style name", false);
         readonly TextBox noteInput = Field("Notepad text", false);
         readonly CheckBox noPanel = Switch("Transparent background");
@@ -379,7 +381,6 @@ namespace HaloDesk
                 case "temps": data = "M9,13.8 V5.3 A3,3 0 0 1 15,5.3 V13.8 A5,5 0 1 1 9,13.8 Z M12,8.4 V16.2 M12,16.2 A1.2,1.2 0 1 1 11.99,16.2 M17.8,6 H20 M17.8,9.6 H19.4"; break;
                 case "display": data = "M3,4.7 H21 V16.7 H3 Z M12,17 V20 M8,20 H16"; break;
                 case "network": data = "M6,3 V19 M2,15 L6,19 L10,15 M17,21 V5 M13,9 L17,5 L21,9"; break;
-                case "fps": data = "M2,16 L7,16 L10,7 L14,19 L17,11 L22,11"; break;
                 case "gpu": data = "M2,5 H22 V17 H3 V20 M6,17 V20 H14 V17 M2,2 V17 M16,8 A3,3 0 1 1 15.99,8 M5,9 H9 M5,12 H9"; break;
                 case "check": data = "M4.8,12.4 L9.7,17.2 L19.4,7.2"; break;
                 case "eye-off": data = "M3.2,3.2 L20.8,20.8 M10,5.2 A12.5,12.5 0 0 1 21.8,12 A16.2,16.2 0 0 1 18.6,15.8 M15.3,18.2 C10.2,20.1 4.8,16.8 2.2,12 A17,17 0 0 1 6.4,7.5"; break;
@@ -603,6 +604,23 @@ namespace HaloDesk
             content.Children.Add(notePanel);
             WeatherLocation();
             content.Children.Add(weatherPanel);
+            networkUnitChoice.DisplayMemberPath = "Value";
+            networkUnitChoice.SelectedValuePath = "Key";
+            networkUnitChoice.ItemsSource = NetworkUnits.Choices;
+            networkUnitChoice.Width = 155;
+            networkUnitChoice.SelectionChanged += delegate(object sender, SelectionChangedEventArgs e)
+            {
+                if (refreshing || selected == null || selected.Id != "network" || e.AddedItems.Count == 0) return;
+                string unit = ((KeyValuePair<string, string>)e.AddedItems[0]).Key;
+                if (unit == selected.NetworkUnit) return;
+                selected.NetworkUnit = unit;
+                changed(selected.Id);
+            };
+            DockPanel.SetDock(networkUnitChoice, Dock.Right);
+            networkPanel.Children.Add(networkUnitChoice);
+            networkPanel.Children.Add(new Label { Content = "Speed unit", Target = networkUnitChoice,
+                Foreground = Muted, FontSize = 13, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center });
+            content.Children.Add(networkPanel);
             directSensorSetup = ButtonBase(Text("Set up CPU sensor…", 12, Mint), "Set up direct CPU temperature monitoring", DarkMint, LineColor, new Thickness(9, 3, 9, 3));
             directSensorSetup.Margin = new Thickness(6, 0, 0, 0);
             directSensorSetup.Click += delegate { InstallSensor(); };
@@ -1080,6 +1098,8 @@ namespace HaloDesk
                 if (force || !widthInput.IsKeyboardFocused) widthInput.Text = Math.Round(selected.Width).ToString();
                 if (force || !heightInput.IsKeyboardFocused) heightInput.Text = Math.Round(selected.Height).ToString();
                 weatherPanel.Visibility = selected.Id == "weather" ? Visibility.Visible : Visibility.Collapsed;
+                networkPanel.Visibility = selected.Id == "network" ? Visibility.Visible : Visibility.Collapsed;
+                if (selected.Id == "network") networkUnitChoice.SelectedValue = selected.NetworkUnit;
                 sensorPanel.Visibility = selected.Id == "temps" ? Visibility.Visible : Visibility.Collapsed;
                 bool hasLog = !String.IsNullOrEmpty(settings.IcueSensorLog);
                 sensorLogName.Text = hasLog ? System.IO.Path.GetFileName(settings.IcueSensorLog) : "CPU sensor";

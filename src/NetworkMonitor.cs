@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Net.NetworkInformation;
 
 namespace HaloDesk
@@ -17,14 +18,76 @@ namespace HaloDesk
         public string Adapter = "";
         public double? Download, Upload;
 
-        public static string Rate(double? bytes)
+        public static string Rate(double? bytesPerSecond, string unit = NetworkUnits.Default)
         {
-            if (!bytes.HasValue) return "—";
-            string[] units = { "B/s", "KiB/s", "MiB/s", "GiB/s" };
-            double value = bytes.Value;
-            int unit = 0;
-            while (value >= 1024 && unit < units.Length - 1) { value /= 1024; unit++; }
-            return value.ToString(unit == 0 || value >= 100 ? "0" : "0.#", CultureInfo.CurrentCulture) + " " + units[unit];
+            return NetworkUnits.Format(bytesPerSecond, unit);
+        }
+    }
+
+    internal static class NetworkUnits
+    {
+        internal const string Default = "auto-bytes";
+
+        private sealed class Unit
+        {
+            internal readonly string Key, Label;
+            internal readonly double BytesPerUnit;
+            internal readonly int Step;
+            internal readonly string[] Suffixes;
+
+            internal Unit(string key, string label, double bytesPerUnit, int step = 0, params string[] suffixes)
+            {
+                Key = key;
+                Label = label;
+                BytesPerUnit = bytesPerUnit;
+                Step = step;
+                Suffixes = suffixes;
+            }
+        }
+
+        private static readonly Unit[] units = {
+            new Unit(Default, "Auto (bytes/s)", 1, 1024, "B/s", "KiB/s", "MiB/s", "GiB/s"),
+            new Unit("auto-bits", "Auto (bits/s)", 1.0 / 8, 1000, "bps", "Kbps", "Mbps", "Gbps"),
+            new Unit("kilobits", "Kbps", 1000.0 / 8),
+            new Unit("megabits", "Mbps", 1000000.0 / 8),
+            new Unit("kilobytes", "KB/s", 1000),
+            new Unit("megabytes", "MB/s", 1000000),
+            new Unit("kibibytes", "KiB/s", 1024),
+            new Unit("mebibytes", "MiB/s", 1024 * 1024)
+        };
+
+        internal static IEnumerable<KeyValuePair<string, string>> Choices
+        {
+            get { return units.Select(unit => new KeyValuePair<string, string>(unit.Key, unit.Label)); }
+        }
+
+        private static Unit Find(string key)
+        {
+            foreach (Unit unit in units)
+                if (unit.Key == key) return unit;
+            return units[0];
+        }
+
+        internal static string Normalize(string key) { return Find(key).Key; }
+
+        internal static string Format(double? bytesPerSecond, string key)
+        {
+            if (!bytesPerSecond.HasValue || Double.IsNaN(bytesPerSecond.Value) ||
+                Double.IsInfinity(bytesPerSecond.Value) || bytesPerSecond.Value < 0) return "—";
+
+            Unit unit = Find(key);
+            double value = bytesPerSecond.Value / unit.BytesPerUnit;
+            var culture = CultureInfo.CurrentCulture;
+            if (unit.Step > 0)
+            {
+                int index = 0;
+                while (value >= unit.Step && index < unit.Suffixes.Length - 1) { value /= unit.Step; index++; }
+                return value.ToString(index == 0 || value >= 100 ? "0" : "0.#", culture) + " " + unit.Suffixes[index];
+            }
+
+            string number = value > 0 && value < 0.01 ? "<" + 0.01.ToString("0.00", culture) :
+                value.ToString(value < 10 ? "0.##" : value < 100 ? "0.#" : "0", culture);
+            return number + " " + unit.Label;
         }
     }
 
