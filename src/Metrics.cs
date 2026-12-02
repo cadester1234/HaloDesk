@@ -362,7 +362,7 @@ namespace HaloDesk
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.Timeout = 8000;
             request.ReadWriteTimeout = 8000;
-            request.UserAgent = "HaloDesk/1.1";
+            request.UserAgent = "HaloDesk/1.2";
             request.Accept = "application/json";
             request.AllowAutoRedirect = false;
             using (var response = request.GetResponse())

@@ -16,7 +16,7 @@ using Forms = System.Windows.Forms;
 
 namespace HaloDesk
 {
-    public sealed class Studio : Window
+    public sealed partial class Studio : Window
     {
         static readonly Brush CanvasColor = Paint("#151A1B");
         static readonly Brush SidebarColor = Paint("#111617");
@@ -177,6 +177,8 @@ namespace HaloDesk
         readonly StackPanel notePanel = new StackPanel();
         readonly ComboBox styleChoice = Choice("Widget style");
         readonly ComboBox fontChoice = Choice("Widget font");
+        readonly TextBlock favoriteStar = Text("☆", 19, Mint);
+        Button favoriteButton;
         readonly ComboBox unitChoice = Choice("Weather temperature unit");
         readonly TextBox styleName = Field("Style name", false);
         readonly TextBox noteInput = Field("Notepad text", false);
@@ -225,16 +227,24 @@ namespace HaloDesk
             outer.RowDefinitions.Add(new RowDefinition());
             outer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Put(outer, Header(), 0, 0);
-            Grid body = new Grid();
+            Grid body = widgetPane;
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Width < 680 ? 166 : 205) });
             body.ColumnDefinitions.Add(new ColumnDefinition());
             Put(body, Sidebar(), 0, 0);
             Put(body, Inspector(), 0, 1);
             Put(outer, body, 1, 0);
+            Put(outer, profilePane, 1, 0);
             Put(outer, Footer(), 2, 0);
             Content = new Border { BorderThickness = new Thickness(1), BorderBrush = LineColor, Background = CanvasColor, Child = outer };
             PreviewKeyDown += delegate(object sender, KeyEventArgs e)
             {
+                if (e.Key == Key.Escape && profilePane.IsVisible)
+                {
+                    if (profileChoice.IsDropDownOpen) return;
+                    e.Handled = true;
+                    ShowProfilePane(false);
+                    return;
+                }
                 if (e.Key == Key.Escape && (styleChoice.IsDropDownOpen || fontChoice.IsDropDownOpen || unitChoice.IsDropDownOpen)) return;
                 if (e.Key == Key.Escape || (e.Key == Key.System && e.SystemKey == Key.F4 && Keyboard.Modifiers == ModifierKeys.Alt))
                 {
@@ -243,6 +253,7 @@ namespace HaloDesk
                     this.done();
                 }
             };
+            IsVisibleChanged += delegate { if (!IsVisible && profilePane.Visibility == Visibility.Visible) ShowProfilePane(false); };
             Sync(true);
         }
 
@@ -311,13 +322,23 @@ namespace HaloDesk
             return row;
         }
 
-        static FrameworkElement NamedField(string name, Control control)
+        static FrameworkElement NamedField(string name, Control control, Button action = null)
         {
             StackPanel column = new StackPanel();
             Label label = new Label { Content = name, Target = control, Foreground = Muted, FontSize = 12,
                 Padding = new Thickness(0), Margin = new Thickness(0, 0, 0, 4) };
             column.Children.Add(label);
-            column.Children.Add(control);
+            if (action == null) column.Children.Add(control);
+            else
+            {
+                DockPanel row = new DockPanel();
+                DockPanel.SetDock(action, Dock.Right);
+                action.Height = control.Height;
+                action.Margin = new Thickness(5, 0, 0, 0);
+                row.Children.Add(action);
+                row.Children.Add(control);
+                column.Children.Add(row);
+            }
             return column;
         }
 
@@ -353,6 +374,8 @@ namespace HaloDesk
                 case "memory": data = "M2.7,6.5 H21.3 V16.8 H2.7 Z M6,10 V13 M10,10 V13 M14,10 V13 M18,10 V13 M5,17 V19.5 M9.5,17 V19.5 M14,17 V19.5 M18.5,17 V19.5"; break;
                 case "temps": data = "M9,13.8 V5.3 A3,3 0 0 1 15,5.3 V13.8 A5,5 0 1 1 9,13.8 Z M12,8.4 V16.2 M12,16.2 A1.2,1.2 0 1 1 11.99,16.2 M17.8,6 H20 M17.8,9.6 H19.4"; break;
                 case "display": data = "M3,4.7 H21 V16.7 H3 Z M12,17 V20 M8,20 H16"; break;
+                case "network": data = "M6,3 V19 M2,15 L6,19 L10,15 M17,21 V5 M13,9 L17,5 L21,9"; break;
+                case "fps": data = "M2,16 L7,16 L10,7 L14,19 L17,11 L22,11"; break;
                 case "check": data = "M4.8,12.4 L9.7,17.2 L19.4,7.2"; break;
                 case "eye-off": data = "M3.2,3.2 L20.8,20.8 M10,5.2 A12.5,12.5 0 0 1 21.8,12 A16.2,16.2 0 0 1 18.6,15.8 M15.3,18.2 C10.2,20.1 4.8,16.8 2.2,12 A17,17 0 0 1 6.4,7.5"; break;
                 default: data = "M2.2,12 C7.2,2.8 16.8,2.8 21.8,12 C16.8,21.2 7.2,21.2 2.2,12 Z M12,8.9 A3.1,3.1 0 1 1 11.99,8.9"; break;
@@ -377,6 +400,7 @@ namespace HaloDesk
             finish.Click += delegate { done(); };
             DockPanel.SetDock(finish, Dock.Right);
             content.Children.Add(finish);
+            AddProfilesButton(content);
             WrapPanel name = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
             name.Children.Add(MakeIcon("brand", Mint, 25));
             TextBlock brand = Text("HaloDesk", 20, MainText, FontWeights.SemiBold);
@@ -391,7 +415,7 @@ namespace HaloDesk
                 BorderThickness = new Thickness(0, 0, 0, 1), BorderBrush = LineColor };
             bar.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
             {
-                if (!finish.IsMouseOver && e.LeftButton == MouseButtonState.Pressed) DragMove();
+                if (!finish.IsMouseOver && !profilesButton.IsMouseOver && e.LeftButton == MouseButtonState.Pressed) DragMove();
             };
             return bar;
         }
@@ -460,11 +484,18 @@ namespace HaloDesk
             choices.ColumnDefinitions.Add(new ColumnDefinition());
             choices.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
             choices.ColumnDefinitions.Add(new ColumnDefinition());
-            Put(choices, NamedField("Style", styleChoice), 0, 0);
-            Put(choices, NamedField("Font", fontChoice), 0, 2);
+            favoriteButton = ButtonBase(favoriteStar, "Favorite style", CardColor, LineColor, new Thickness(0));
+            favoriteButton.Width = 32;
+            favoriteButton.Click += delegate { ToggleFavorite(); };
+            Put(choices, NamedField("Style", styleChoice, favoriteButton), 0, 0);
+            Button importFont = ButtonBase(Text("Import", 12, Mint), "Import font", CardColor, LineColor, new Thickness(8, 2, 8, 2));
+            importFont.ToolTip = "Import a TrueType or OpenType font";
+            importFont.Click += delegate { ImportFont(); };
+            Put(choices, NamedField("Font", fontChoice, importFont), 0, 2);
             content.Children.Add(choices);
-            styleChoice.DisplayMemberPath = "Name";
-            styleChoice.ItemsSource = WidgetStyles.All(settings);
+            styleChoice.DisplayMemberPath = "DisplayName";
+            TextSearch.SetTextPath(styleChoice, "Name");
+            styleChoice.ItemsSource = WidgetStyles.Picker(settings);
             styleChoice.SelectionChanged += delegate
             {
                 var preset = styleChoice.SelectedItem as WidgetPreset;
@@ -473,10 +504,10 @@ namespace HaloDesk
                 Sync(true);
                 changed(selected.Id);
             };
-            fontChoice.ItemsSource = WidgetStyles.Fonts;
+            fontChoice.ItemsSource = FontLibrary.Current.Choices();
             fontChoice.SelectionChanged += delegate
             {
-                string value = fontChoice.SelectedItem as string;
+                string value = FontLibrary.KeyOf(fontChoice.SelectedItem);
                 if (refreshing || selected == null || value == null) return;
                 selected.FontName = value;
                 SyncStyleSelection();
@@ -596,7 +627,8 @@ namespace HaloDesk
             Put(save, nameLabel, 0, 0);
             styleName.MaxLength = WidgetStyles.MaxNameLength;
             Put(save, styleName, 0, 1);
-            Button saveButton = ButtonBase(Text("Save", 13, MainText), "Save style", CardColor, LineColor, new Thickness(10, 3, 10, 3));
+            Button saveButton = ButtonBase(Text("Save favorite", 13, MainText), "Save style", CardColor, LineColor, new Thickness(10, 3, 10, 3));
+            saveButton.ToolTip = "Save this style, font and colors as a favorite";
             saveButton.Height = 32;
             saveButton.Margin = new Thickness(6, 0, 0, 0);
             saveButton.Click += delegate { SaveStyle(); };
@@ -618,19 +650,89 @@ namespace HaloDesk
             try
             {
                 var saved = WidgetStyles.Save(settings, styleName.Text, selected);
-                refreshing = true;
-                try
-                {
-                    var presets = WidgetStyles.All(settings);
-                    styleChoice.ItemsSource = presets;
-                    styleChoice.SelectedItem = presets.FirstOrDefault(p => p.Id == saved.Id);
-                }
-                finally { refreshing = false; }
+                ReloadStyles(saved.Id);
                 styleName.Clear();
                 changed("styles");
-                ShowFeedback("Saved “" + saved.Name + "” to the style list.", true);
+                ShowFeedback("Saved “" + saved.Name + "” to favorites.", true);
             }
             catch (ArgumentException error) { ShowFeedback(error.Message); }
+        }
+
+        void ImportFont()
+        {
+            if (selected == null) return;
+            var dialog = new Microsoft.Win32.OpenFileDialog {
+                Title = "Import font", Filter = "Font files (*.ttf, *.otf)|*.ttf;*.otf", CheckFileExists = true
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                var font = FontLibrary.Current.Import(dialog.FileName);
+                refreshing = true;
+                try { fontChoice.ItemsSource = FontLibrary.Current.Choices(); }
+                finally { refreshing = false; }
+                fontChoice.SelectedItem = font;
+                ShowFeedback("Imported " + font.Name + ".", true);
+            }
+            catch (Exception error)
+            {
+                if (!FontLibrary.IsFontError(error)) throw;
+                ShowFeedback("Could not import this font. Choose a readable .ttf or .otf file.");
+            }
+        }
+
+        void ToggleFavorite()
+        {
+            var preset = styleChoice.SelectedItem as WidgetPreset;
+            if (preset == null)
+            {
+                styleName.Focus();
+                styleName.BringIntoView();
+                ShowFeedback("Enter a name to save this favorite.", true);
+                return;
+            }
+            if (!settings.FavoriteStyleIds.Remove(preset.Id)) settings.FavoriteStyleIds.Add(preset.Id);
+            ReloadStyles(preset.Id);
+            changed("styles");
+        }
+
+        void ReloadStyles(string selectedId)
+        {
+            bool previous = refreshing;
+            refreshing = true;
+            try
+            {
+                var presets = WidgetStyles.Picker(settings);
+                styleChoice.ItemsSource = presets;
+                styleChoice.SelectedItem = presets.FirstOrDefault(p => p.Id == selectedId);
+                SyncFavoriteButton();
+            }
+            finally { refreshing = previous; }
+        }
+
+        void SyncFavoriteButton()
+        {
+            var preset = styleChoice.SelectedItem as WidgetPreset;
+            bool favorite = preset != null && settings.FavoriteStyleIds.Contains(preset.Id);
+            favoriteStar.Text = favorite ? "★" : "☆";
+            favoriteButton.ToolTip = favorite ? "Remove from favorites" : "Add to favorites";
+            AutomationProperties.SetHelpText(favoriteButton, (string)favoriteButton.ToolTip);
+        }
+
+        void SyncFontSelection()
+        {
+            if (fontChoice.Items.OfType<ImportedFont>().Any(f => f.Family == null && f.Key != selected.FontName))
+                fontChoice.ItemsSource = FontLibrary.Current.Choices();
+            var option = fontChoice.Items.Cast<object>().FirstOrDefault(f => FontLibrary.KeyOf(f) == selected.FontName);
+            if (option == null && FontLibrary.IsImportedKey(selected.FontName))
+            {
+                var missing = new ImportedFont { Key = selected.FontName, Label = "Missing imported font" };
+                var choices = FontLibrary.Current.Choices();
+                choices.Add(missing);
+                fontChoice.ItemsSource = choices;
+                option = missing;
+            }
+            fontChoice.SelectedItem = option;
         }
 
         FrameworkElement ColorRow(string name, ColorField field, bool panel, string[] values)
@@ -850,6 +952,7 @@ namespace HaloDesk
 
         public void SelectWidget(string id)
         {
+            if (profilePane.Visibility == Visibility.Visible) ShowProfilePane(false);
             WidgetSettings next = settings.Widgets.Find(w => w.Id == id);
             if (next == null || selected == next) return;
             // Clicking a nonactivating widget can select it without moving keyboard focus.
@@ -874,6 +977,7 @@ namespace HaloDesk
 
         public void RefreshState()
         {
+            RefreshProfileBadge();
             Sync(false);
         }
 
@@ -909,7 +1013,7 @@ namespace HaloDesk
                 SyncColor(background, selected.Background, force);
                 SyncColor(foreground, selected.Foreground, force);
                 SyncStyleSelection();
-                fontChoice.SelectedItem = selected.FontName;
+                SyncFontSelection();
                 noPanel.IsChecked = selected.TransparentBackground;
                 panelColorRow.IsEnabled = !selected.TransparentBackground;
                 panelColorRow.Opacity = selected.TransparentBackground ? .48 : 1;
@@ -935,10 +1039,14 @@ namespace HaloDesk
         {
             if (selected == null) return;
             var current = styleChoice.SelectedItem as WidgetPreset;
-            if (MatchesStyle(current)) return;
             bool previous = refreshing;
             refreshing = true;
-            try { styleChoice.SelectedItem = styleChoice.Items.OfType<WidgetPreset>().FirstOrDefault(MatchesStyle); }
+            try
+            {
+                if (!MatchesStyle(current))
+                    styleChoice.SelectedItem = styleChoice.Items.OfType<WidgetPreset>().FirstOrDefault(MatchesStyle);
+                SyncFavoriteButton();
+            }
             finally { refreshing = previous; }
         }
 

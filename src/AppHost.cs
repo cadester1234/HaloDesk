@@ -19,6 +19,13 @@ namespace HaloDesk
         private readonly WidgetData data = new WidgetData();
         private readonly DispatcherTimer tick, saveTimer, raiseTimer;
         private PcMetrics metrics = new PcMetrics();
+        private readonly FpsMonitor fps = new FpsMonitor();
+        private NetworkMonitor network;
+        private AppProfileManager profiles;
+        private bool networkBusy;
+        private DateTime nextNetwork;
+        private int targetPid;
+        private string targetPath, targetName, weatherLocation;
         private OverlaySettings settings;
         private Studio studio;
         private Desktop desktop;
@@ -52,6 +59,8 @@ namespace HaloDesk
             desktop = new Desktop(delegate { if (editing) CloseEditor(); else OpenEditor(); },
                 ToggleVisibility, ForegroundChanged);
             settings = store.Load(desktop.PrimaryArea);
+            profiles = new AppProfileManager(settings);
+            weatherLocation = settings.WeatherLocation;
             data.WeatherUnit = settings.WeatherUnit;
             data.NoteText = settings.NoteText;
             foreach (var item in settings.Widgets)
@@ -61,6 +70,7 @@ namespace HaloDesk
             }
             MakeTray();
             SystemEvents.DisplaySettingsChanged += DisplayChanged;
+            TrackForeground();
             SyncWindows();
             if (store.FirstRun) { OpenEditor(); QueueSave(); }
             if (!desktop.EditRegistered || !desktop.ToggleRegistered)
@@ -123,9 +133,14 @@ namespace HaloDesk
             if (disposed) return;
             if (!editing)
             {
-                previousWindow = desktop.CurrentForeground();
+                TrackForeground();
+                if (previousWindow == IntPtr.Zero) previousWindow = desktop.CurrentForeground();
                 editing = true;
-                if (studio == null) studio = new Studio(settings, SettingsChanged, ToggleVisibility, CloseEditor);
+                if (studio == null)
+                {
+                    studio = new Studio(settings, SettingsChanged, ToggleVisibility, CloseEditor);
+                    studio.AttachProfiles(profiles);
+                }
                 foreach (var w in windows.Values) w.SetEditing(true);
                 var area = desktop.WorkArea(Forms.Screen.FromPoint(Forms.Cursor.Position));
                 studio.WindowStartupLocation = WindowStartupLocation.Manual;
@@ -150,6 +165,7 @@ namespace HaloDesk
             studio.Hide();
             Save();
             if (returnFocus) Desktop.Focus(previousWindow);
+            app.Dispatcher.BeginInvoke(new Action(ForegroundChanged), DispatcherPriority.Background);
         }
 
         public void ToggleVisibility()
@@ -179,7 +195,13 @@ namespace HaloDesk
         {
             switch (id)
             {
+            case "profile-layout":
+                ApplyProfile();
+                break;
+            case "profiles":
+                break;
             case "weather-location":
+                weatherLocation = settings.WeatherLocation;
                 nextWeather = DateTime.MinValue;
                 data.TemperatureC = null;
                 data.Place = data.Condition = data.WeatherError = "";
@@ -220,6 +242,18 @@ namespace HaloDesk
                 if (!show && window.IsVisible) window.Hide();
             }
             visibilityAction.Text = settings.Visible ? "Hide overlay" : "Show overlay";
+            if (!windows["network"].IsVisible)
+            {
+                network = null;
+                data.Network = new NetworkReading();
+                nextNetwork = DateTime.MinValue;
+            }
+            if (!windows["fps"].IsVisible)
+            {
+                fps.Stop();
+                data.Fps = null;
+                data.FpsCaption = "";
+            }
             bool active = windows.Values.Any(w => w.IsVisible);
             if (active)
             {
@@ -248,6 +282,8 @@ namespace HaloDesk
                 if (dayChanged) UpdateCard("date");
             }
             DateTime now = DateTime.UtcNow;
+            if (windows["network"].IsVisible && !networkBusy && now >= nextNetwork) ReadNetwork();
+            if (windows["fps"].IsVisible) ReadFps();
             if ((windows["cpu"].IsVisible || windows["memory"].IsVisible) && now >= nextSystem)
             {
                 var pc = metrics.Sample();
@@ -271,6 +307,29 @@ namespace HaloDesk
             }
             if (windows["temps"].IsVisible && !temperatureBusy && now >= nextTemp) ReadTemperatures();
             if (windows["weather"].IsVisible && !weatherBusy && now >= nextWeather) ReadWeather();
+        }
+
+        private async void ReadNetwork()
+        {
+            if (network == null) network = new NetworkMonitor();
+            var sampler = network;
+            networkBusy = true;
+            nextNetwork = DateTime.UtcNow.AddMilliseconds(750);
+            try
+            {
+                var reading = await Task.Run((Func<NetworkReading>)sampler.Sample);
+                if (disposed || network != sampler) return;
+                data.Network = reading;
+                UpdateCard("network");
+            }
+            finally { networkBusy = false; }
+        }
+
+        private void ReadFps()
+        {
+            data.Fps = fps.Sample(targetPid);
+            data.FpsCaption = data.Fps.HasValue ? targetName : fps.Status;
+            UpdateCard("fps");
         }
 
         private async void ReadTemperatures()
@@ -327,11 +386,52 @@ namespace HaloDesk
 
         private void ForegroundChanged()
         {
-            if (disposed || !settings.Visible || !tick.IsEnabled) return;
+            if (disposed || profiles == null || tray == null) return;
+            if (!editing) TrackForeground();
+            if (!settings.Visible || !tick.IsEnabled) return;
             RaiseWindows();
             // Some fullscreen players promote their own window shortly after gaining focus.
             raiseTimer.Stop();
             raiseTimer.Start();
+        }
+
+        private void TrackForeground()
+        {
+            var hwnd = desktop.CurrentForeground();
+            int pid = Desktop.TargetProcess(hwnd);
+            if (pid == 0) return;
+            bool changed = targetPid != pid || previousWindow != hwnd;
+            previousWindow = hwnd;
+            if (changed)
+            {
+                targetPid = pid;
+                targetPath = Desktop.ExecutablePath(pid);
+                targetName = String.IsNullOrEmpty(targetPath) ? "Process " + pid : Path.GetFileNameWithoutExtension(targetPath);
+            }
+            if (profiles.MatchForeground(targetPath)) { ApplyProfile(); QueueSave(); }
+            else if (changed && windows["fps"].IsVisible) ReadFps();
+        }
+
+        private void ApplyProfile()
+        {
+            foreach (var item in settings.Widgets)
+            {
+                desktop.FitToScreens(item);
+                windows[item.Id].ApplySettings();
+            }
+            data.NoteText = settings.NoteText;
+            data.WeatherUnit = settings.WeatherUnit;
+            if (weatherLocation != settings.WeatherLocation)
+            {
+                weatherLocation = settings.WeatherLocation;
+                data.TemperatureC = null;
+                data.Place = data.Condition = data.WeatherError = "";
+                nextWeather = DateTime.MinValue;
+            }
+            nextDisplay = DateTime.MinValue;
+            SyncWindows();
+            foreach (var item in settings.Widgets) UpdateCard(item.Id);
+            if (editing) studio.RefreshState();
         }
 
         private void RaiseWindows()
@@ -367,7 +467,7 @@ namespace HaloDesk
         {
             saveTimer.Stop();
             if (!dirty) return;
-            try { store.Save(settings); dirty = false; saveErrorReported = false; }
+            try { profiles.CaptureCurrent(); store.Save(settings); dirty = false; saveErrorReported = false; }
             catch (IOException) { SaveFailed(); }
             catch (UnauthorizedAccessException) { SaveFailed(); }
         }
@@ -384,6 +484,7 @@ namespace HaloDesk
             if (disposed) return;
             disposed = true;
             tick.Stop(); raiseTimer.Stop();
+            fps.Dispose();
             SystemEvents.DisplaySettingsChanged -= DisplayChanged;
             if (desktop != null) desktop.Dispose();
             foreach (var w in windows.Values) w.Close();
