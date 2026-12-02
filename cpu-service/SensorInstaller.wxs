@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="{2D185047-11A9-4E95-9397-2DD022D3A94F}" Name="HaloDesk CPU Sensor"
+           Language="1033" Version="1.3.0" Manufacturer="HaloDesk"
+           UpgradeCode="{FA799D8D-A913-497A-A9BB-BC2D77A9526E}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="A newer HaloDesk CPU Sensor is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="SensorDirectory" Name="HaloDesk CPU Sensor">
+          <Component Id="CpuService" Guid="{BA1FC4F1-3D05-4991-ABFF-2790B2DCDF57}" Win64="yes">
+            <File Id="CpuServiceExe" Source="$(var.Payload)\HaloDeskCpuSensor.exe" KeyPath="yes" />
+            <ServiceInstall Id="InstallSensor" Name="HaloDeskCpuSensor" DisplayName="HaloDesk CPU Sensor"
+                            Description="Reads the processor temperature when HaloDesk requests it."
+                            Type="ownProcess" Start="auto" ErrorControl="normal" Vital="yes" />
+            <ServiceControl Id="ControlSensor" Name="HaloDeskCpuSensor" Start="install"
+                            Stop="both" Remove="uninstall" Wait="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="CPUSensor" Title="CPU temperature monitoring" Level="1">
+      <ComponentRef Id="CpuService" />
+      <ComponentGroupRef Id="SensorDependencies" />
+    </Feature>
+  </Product>
+</Wix>
