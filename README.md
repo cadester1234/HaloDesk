@@ -4,7 +4,7 @@ A Windows tray app that puts a clock, weather and live PC readings over your des
 
 **[Download HaloDesk.exe](https://github.com/cadester1234/HaloDesk/releases/latest/download/HaloDesk.exe)** · [Releases and checksums](https://github.com/cadester1234/HaloDesk/releases)
 
-![HaloDesk Studio with the clock selected, widget switches, color swatches, opacity and dimensions](docs/studio.png)
+![HaloDesk Studio with Network selected, ten widget switches, the style favorite star and the font importer](docs/studio.png)
 
 ## Getting started
 
@@ -19,13 +19,23 @@ A Windows tray app that puts a clock, weather and live PC readings over your des
 
 The studio and tray menu also have a **Hide overlay / Show overlay** button. Global visibility, individual widget switches and saved positions are independent. Right-click the tray icon for **Start with Windows** or **Exit HaloDesk**. Automatic startup is off by default. A second launch opens the existing instance.
 
-Upgrading from 1.0? Choose **Exit HaloDesk** in the old tray menu, replace the executable, and start the new version. Your existing layout, colors, and weather location carry forward.
+To upgrade, choose **Exit HaloDesk** in the old tray menu, replace the executable, and start the new version. Your current arrangement becomes the Desktop profile.
 
 ## Appearance
 
 Select **Classic**, **Cyberpunk**, **Cozy**, **Gamer**, or **Office** to change a widget’s frame, typography and palette. Pick a different font, choose panel and text colors with the color pickers, use a swatch, or enter a hex value. **Transparent background** removes the panel while keeping the text and icons.
 
-The opacity slider previews the same appearance you’ll see after closing Studio, including complete invisibility at 0%. Select the widget in the sidebar to make it visible again. Enter a **Style name** and choose **Save** to keep your combination in the Style list. **Apply style to all** copies the current appearance across the widgets, preserving each widget’s opacity, position, size, content and visibility.
+The opacity slider previews the same appearance you’ll see after closing Studio, including complete invisibility at 0%. Select the widget in the sidebar to make it visible again.
+
+Choose **Import** beside Font to select a TrueType (`.ttf`) or OpenType (`.otf`) file. HaloDesk copies it to `%LOCALAPPDATA%\HaloDesk\Fonts`, applies it to the selected widget and makes it available throughout Studio. Enter a **Style name** and choose **Save favorite** to keep the current font, frame, colors and background choice together. The star beside Style adds or removes a preset from favorites. Favorites appear first in the Style menu. **Apply style to all** copies that appearance to every widget in the current layout. Each widget keeps its own opacity, position, size and content.
+
+## Per-app layouts
+
+Open **Profiles**, enter a name, and choose **Save as new** to copy the current layout. Choose **Link app…** and select the executable that owns the app or game window. A profile can have several linked applications. Select **Widgets** to edit its arrangement. Edits are saved as you work.
+
+With **Switch with active app** enabled, focusing a linked executable activates its profile. Focusing an unlinked app restores **Desktop**. Matching uses the full executable path, so two programs with the same filename can have different layouts. Studio holds the selected layout while you edit. Turn automatic switching off to keep one profile active across applications.
+
+A layout stores widget switches, positions, sizes, appearance, weather settings and notepad text. The quick show/hide shortcut, font library and favorite styles are shared across profiles.
 
 ## Widgets
 
@@ -39,12 +49,18 @@ The opacity slider previews the same appearance you’ll see after closing Studi
 | Temperatures | CPU and GPU readings in °C where the hardware and drivers expose them. A dash indicates a missing reading. |
 | Display | Configured refresh rate in whole Hz for the monitor containing this widget. Move it between monitors to inspect each display. |
 | Notepad | Type or paste multiline text into the Notepad editor in Studio. The desktop widget updates as you type. Resize it to show more lines. Notes are saved locally with your layout. |
+| Network | Current download and upload throughput for the busiest active adapter, named on the card. Rates update about once a second in B/s, KiB/s, MiB/s or GiB/s. Loopback and tunnel interfaces are excluded. |
+| Frame rate | Presented FPS for the foreground window’s process. The card shows the app name with its reading, or a short status while a reading is unavailable. |
 
-![Eight HaloDesk widgets with sample readings, showing several built-in styles](docs/widgets.png)
+![Ten HaloDesk widgets with sample readings, including network throughput and application FPS](docs/widgets.png)
 
 GPU temperature comes from the Windows graphics driver on supported hardware. CPU readings come from a running sensor provider. HaloDesk recognizes Libre Hardware Monitor and Open Hardware Monitor WMI sensors, Core Temp’s shared memory, and HWiNFO sensors with **Shared Memory Support** enabled. Core Temp supplies the hottest available core when it reports absolute temperatures. Other providers can supply a package or die reading, depending on the CPU. If there is no usable sensor, the widget displays a dash. [Core Temp](https://www.alcpu.com/CoreTemp/) · [HWiNFO](https://www.hwinfo.com/) · [Libre Hardware Monitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
 
-The display widget reports the configured monitor rate. Game FPS and instantaneous variable refresh rate are different measurements.
+### How FPS works
+
+Frame rate is optional and starts disabled. On x64 Windows, the bundled Intel PresentMon console tool reads Windows graphics events through Event Tracing for Windows (ETW). HaloDesk measures how often the foreground process presents frames on its most active swap chain. The Display widget separately reports the monitor’s configured refresh rate. Programs that render through a separate process or produce no observable presentations can show a dash. Hiding or disabling the FPS widget stops capture. [Intel PresentMon console documentation](https://github.com/GameTechDev/PresentMon/blob/v2.6.0/README-ConsoleApplication.md)
+
+Capture runs outside the game process and uses no game injection or graphics hooks. Individual games and anti-cheat systems set their own overlay policies. If the card says **Trace access denied**, Windows has denied access to performance tracing. An administrator can grant that access through the **Performance Log Users** group, which takes effect after signing out and back in. HaloDesk runs with your existing account permissions. [Intel’s trace-access guidance](https://github.com/GameTechDev/PresentMon#user-access-denied)
 
 HaloDesk uses topmost layered desktop windows. Borderless fullscreen keeps games and video on a presentation path that supports desktop overlays. For a game that takes exclusive ownership of the display, select **Borderless Fullscreen** to use the widgets. Windows secure desktops and protected presentation surfaces can also exclude desktop overlays. [Microsoft’s overview of fullscreen presentation](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/for-best-performance--use-dxgi-flip-model)
 
@@ -63,4 +79,4 @@ Run these commands from the repository root in Windows PowerShell. The build use
 .\tests\run.ps1
 ```
 
-The smoke tests create a private Windows desktop and temporary settings. They check input pass-through, native stacking above a borderless-fullscreen window, editing, keyboard shortcut dispatch, and layout persistence.
+The smoke tests create a private Windows desktop and temporary settings. They cover input pass-through, native stacking, shortcuts, layout switching and persistence, local font rendering, favorites, network rates, and FPS event accounting. The build verifies the pinned x64 PresentMon binary and embeds it with its license in HaloDesk.exe. [Upstream PresentMon release](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.0)

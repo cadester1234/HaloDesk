@@ -33,12 +33,15 @@ namespace HaloDesk
         public OverlaySettings()
         {
             SavedStyles = new List<WidgetPreset>();
+            FavoriteStyleIds = new List<string>();
             WeatherUnit = "C";
             NoteText = "";
         }
         public string WeatherUnit { get; set; }
         public string NoteText { get; set; }
         public List<WidgetPreset> SavedStyles { get; set; }
+        public List<string> FavoriteStyleIds { get; set; }
+        public ProfileSettings Profiles { get; set; }
         public int Version { get; set; }
         public bool Visible { get; set; }
         public string WeatherLocation { get; set; }
@@ -50,6 +53,9 @@ namespace HaloDesk
         public DateTime Now = DateTime.Now;
         public double? CpuPercent, MemoryPercent, MemoryUsedGiB, MemoryTotalGiB, CpuC, GpuC, TemperatureC;
         public int? RefreshHz;
+        internal NetworkReading Network = new NetworkReading();
+        public double? Fps;
+        public string FpsCaption = "";
         public int WeatherCode = -1;
         public string Place = "", Condition = "", DisplayName = "", WeatherError = "";
         public string WeatherUnit = "C", NoteText = "";
@@ -65,14 +71,14 @@ namespace HaloDesk
 
         internal static OverlaySettings Defaults(Rect workArea)
         {
-            string[] ids = { "clock", "date", "weather", "cpu", "memory", "temps", "display", "note" };
-            string[] titles = { "Clock", "Date", "Weather", "CPU usage", "Memory", "Temperatures", "Display", "Notepad" };
-            string[] colors = { "#B3EBD0", "#C5DCC8", "#B3D7F5", "#A9E0BE", "#C5BEF2", "#EFC4A4", "#AED3EA", "#F5DFAC" };
-            var settings = new OverlaySettings { Version = 2, Visible = true, WeatherLocation = "", Widgets = new List<WidgetSettings>() };
+            string[] ids = { "clock", "date", "weather", "cpu", "memory", "temps", "display", "note", "network", "fps" };
+            string[] titles = { "Clock", "Date", "Weather", "CPU usage", "Memory", "Temperatures", "Display", "Notepad", "Network", "Frame rate" };
+            string[] colors = { "#B3EBD0", "#C5DCC8", "#B3D7F5", "#A9E0BE", "#C5BEF2", "#EFC4A4", "#AED3EA", "#F5DFAC", "#9CDAD4", "#E5C4ED" };
+            var settings = new OverlaySettings { Version = 3, Visible = true, WeatherLocation = "", Widgets = new List<WidgetSettings>() };
             double gap = 10, width = 218, height = 100, top = workArea.Top + 20;
             int perColumn = Math.Max(1, (int)((workArea.Height - 30) / (height + gap)));
             // Enabled cards start together. Disabled cards get their own free slots.
-            int[] slots = { 0, 6, 3, 1, 4, 5, 2, 7 };
+            int[] slots = { 0, 6, 3, 1, 4, 5, 2, 7, 8, 9 };
             for (int i = 0; i < ids.Length; i++)
             {
                 int slot = slots[i];
@@ -97,26 +103,32 @@ namespace HaloDesk
             defaults.NoteText = previous.NoteText ?? "";
             if (defaults.NoteText.Length > OverlaySettings.MaxNoteLength) defaults.NoteText = defaults.NoteText.Substring(0, OverlaySettings.MaxNoteLength);
             WidgetStyles.Restore(defaults, previous.SavedStyles);
+            WidgetStyles.RestoreFavorites(defaults, previous.FavoriteStyleIds);
+            defaults.Profiles = previous.Profiles;
             defaults.WeatherLocation = (previous.WeatherLocation ?? "").Trim();
             if (defaults.WeatherLocation.Length > 160) defaults.WeatherLocation = defaults.WeatherLocation.Substring(0, 160);
             foreach (var item in defaults.Widgets)
             {
                 var saved = previous.Widgets.FirstOrDefault(w => w != null && w.Id == item.Id);
-                if (saved == null) continue;
-                item.Enabled = saved.Enabled;
-                item.Opacity = Bound(saved.Opacity, 0, 1, item.Opacity);
-                item.Width = Bound(saved.Width, 160, 1600, item.Width);
-                item.Height = Bound(saved.Height, 80, 1000, item.Height);
-                item.X = Bound(saved.X, -100000, 100000, item.X);
-                item.Y = Bound(saved.Y, -100000, 100000, item.Y);
-                if (WidgetStyles.ValidColor(saved.Background)) item.Background = saved.Background;
-                if (WidgetStyles.ValidColor(saved.Foreground)) item.Foreground = saved.Foreground;
-                item.StyleId = WidgetStyles.ValidStyle(saved.StyleId);
-                item.FontName = WidgetStyles.ValidFont(saved.FontName);
-                item.TransparentBackground = saved.TransparentBackground;
-                item.ShowClockDate = saved.ShowClockDate;
+                if (saved != null) ApplyWidget(item, saved);
             }
             return defaults;
+        }
+
+        internal static void ApplyWidget(WidgetSettings item, WidgetSettings saved)
+        {
+            item.Enabled = saved.Enabled;
+            item.Opacity = Bound(saved.Opacity, 0, 1, item.Opacity);
+            item.Width = Bound(saved.Width, 160, 1600, item.Width);
+            item.Height = Bound(saved.Height, 80, 1000, item.Height);
+            item.X = Bound(saved.X, -100000, 100000, item.X);
+            item.Y = Bound(saved.Y, -100000, 100000, item.Y);
+            if (WidgetStyles.ValidColor(saved.Background)) item.Background = saved.Background;
+            if (WidgetStyles.ValidColor(saved.Foreground)) item.Foreground = saved.Foreground;
+            item.StyleId = WidgetStyles.ValidStyle(saved.StyleId);
+            item.FontName = WidgetStyles.ValidFont(saved.FontName);
+            item.TransparentBackground = saved.TransparentBackground;
+            item.ShowClockDate = saved.ShowClockDate;
         }
 
         private static double Bound(double n, double min, double max, double fallback)

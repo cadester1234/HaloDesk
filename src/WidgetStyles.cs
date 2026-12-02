@@ -14,6 +14,14 @@ namespace HaloDesk
         public string Background { get; set; }
         public string Foreground { get; set; }
         public bool TransparentBackground { get; set; }
+        [System.Web.Script.Serialization.ScriptIgnore]
+        public string DisplayName { get; private set; }
+        internal WidgetPreset ForPicker(bool favorite)
+        {
+            var item = (WidgetPreset)MemberwiseClone();
+            item.DisplayName = favorite ? "★ " + Name : Name;
+            return item;
+        }
         public override string ToString() { return Name; }
     }
 
@@ -36,6 +44,7 @@ namespace HaloDesk
 
         internal static string ValidFont(string name)
         {
+            if (FontLibrary.IsImportedKey(name)) return name;
             return Fonts.FirstOrDefault(f => String.Equals(f, name, StringComparison.OrdinalIgnoreCase)) ?? Fonts[0];
         }
 
@@ -47,6 +56,20 @@ namespace HaloDesk
             var list = new List<WidgetPreset>(BuiltIns);
             list.AddRange(settings.SavedStyles);
             return list;
+        }
+
+        internal static List<WidgetPreset> Picker(OverlaySettings settings)
+        {
+            var favorites = new HashSet<string>(settings.FavoriteStyleIds, StringComparer.Ordinal);
+            return All(settings).OrderByDescending(p => favorites.Contains(p.Id)).Select(p => p.ForPicker(favorites.Contains(p.Id))).ToList();
+        }
+
+        internal static void RestoreFavorites(OverlaySettings settings, List<string> ids)
+        {
+            if (ids == null) return;
+            var valid = new HashSet<string>(All(settings).Select(p => p.Id), StringComparer.Ordinal);
+            foreach (string id in ids)
+                if (valid.Remove(id)) settings.FavoriteStyleIds.Add(id);
         }
 
         public static void Apply(WidgetSettings widget, WidgetPreset preset)
@@ -72,6 +95,7 @@ namespace HaloDesk
             }
             preset.Name = name;
             Copy(widget, preset);
+            if (!settings.FavoriteStyleIds.Contains(preset.Id)) settings.FavoriteStyleIds.Add(preset.Id);
             return preset;
         }
 

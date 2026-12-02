@@ -88,6 +88,10 @@ namespace HaloDesk
             var area = SystemParameters.WorkArea;
             var store = new SettingsStore(path);
             CpuSensorTests.Run();
+            NetworkMonitorTests.Run(Require);
+            FpsTests.Run();
+            AppProfileTests.Run();
+            FontLibraryTests.Run(Require);
             CheckUpgrade(path + ".legacy", area);
             var config = SettingsStore.Defaults(area);
             foreach (WidgetSettings item in config.Widgets) item.Enabled = item.Id == "clock";
@@ -148,12 +152,9 @@ namespace HaloDesk
                     Click(Find<Button>(studio, "Panel color #293644"));
                     Click(Find<Button>(studio, "Text color #EBC6DC"));
                     ExerciseNewControls(app, studio, clock);
-                    var width = Find<TextBox>(studio, "Widget width");
-                    width.Text = "235";
-                    width.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, Environment.TickCount, width, studio) {
-                        RoutedEvent = Keyboard.LostKeyboardFocusEvent
-                    });
+                    SetWidth(studio, "235");
                     Require(clock.Width == 235, "Studio width changes resize the live card");
+                    ExerciseProfileControls(studio, clock);
                     var memoryToggle = Find<CheckBox>(studio, "Enable Memory");
                     memoryToggle.IsChecked = true;
                     Click(memoryToggle);
@@ -190,7 +191,7 @@ namespace HaloDesk
                 Require(saved.Widgets.All(w => w.Background == restored.Background && w.Foreground == restored.Foreground &&
                             w.FontName == "Consolas" && w.StyleId == "cozy" && w.TransparentBackground) &&
                             saved.Widgets.Single(w => w.Id == "cpu").Opacity == .9,
-                        "Applying a style to all eight widgets preserves their separate opacities");
+                        "Applying a style to all widgets preserves their separate opacities");
 
                 using (var restarted = new AppHost(app, path))
                 {
@@ -228,6 +229,37 @@ namespace HaloDesk
         }
 
         const string SampleNote = "Raid at eight\r\nBring maps & extra keys.";
+
+        private static void SetWidth(Studio studio, string value)
+        {
+            var field = Find<TextBox>(studio, "Widget width");
+            field.Text = value;
+            field.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, Environment.TickCount, field, studio) {
+                RoutedEvent = Keyboard.LostKeyboardFocusEvent
+            });
+        }
+
+        private static void ExerciseProfileControls(Studio studio, WidgetWindow clock)
+        {
+            Click(Find<Button>(studio, "Manage profiles"));
+            Drain();
+            Find<TextBox>(studio, "Profile name").Text = "Studio test";
+            Click(Find<Button>(studio, "Save current layout as a new profile"));
+            Click(Find<Button>(studio, "Edit widgets"));
+            Drain();
+            SetWidth(studio, "300");
+            Require(clock.Width == 300, "A newly saved profile can be edited through the Studio");
+            Click(Find<Button>(studio, "Manage profiles"));
+            Drain();
+            var choice = Find<ComboBox>(studio, "Active profile");
+            choice.SelectedIndex = 0;
+            Require(clock.Width == 235, "Selecting Desktop in Profiles restores its live layout");
+            choice.SelectedIndex = 1;
+            Require(clock.Width == 300, "Studio preserves edits in the saved profile");
+            choice.SelectedIndex = 0;
+            Click(Find<Button>(studio, "Edit widgets"));
+            Drain();
+        }
 
         private static void CheckUpgrade(string path, Rect area)
         {
