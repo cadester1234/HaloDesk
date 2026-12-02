@@ -14,7 +14,8 @@ namespace HaloDesk
         private readonly Action edit, toggle, foregroundChanged;
         private readonly WinEventCallback onForeground;
         private readonly IntPtr hook;
-        private readonly IntPtr previousWindowAtLaunch;
+        private IntPtr lastForegroundWindow;
+        private int lastForegroundPid;
         public readonly bool EditRegistered, ToggleRegistered;
         private bool disposed;
 
@@ -23,7 +24,7 @@ namespace HaloDesk
             this.edit = edit;
             this.toggle = toggle;
             this.foregroundChanged = foregroundChanged;
-            previousWindowAtLaunch = GetForegroundWindow();
+            RememberForeground(GetForegroundWindow());
             var options = new HwndSourceParameters("HaloDesk shortcuts");
             options.ParentWindow = new IntPtr(-3); // HWND_MESSAGE
             options.WindowStyle = 0;
@@ -48,7 +49,17 @@ namespace HaloDesk
 
         private void Foreground(IntPtr handle, uint kind, IntPtr hwnd, int obj, int child, uint thread, uint time)
         {
-            if (!disposed) source.Dispatcher.BeginInvoke(foregroundChanged);
+            if (disposed) return;
+            RememberForeground(hwnd);
+            source.Dispatcher.BeginInvoke(foregroundChanged);
+        }
+
+        private void RememberForeground(IntPtr hwnd)
+        {
+            int pid = TargetProcess(hwnd);
+            if (pid == 0) return;
+            lastForegroundWindow = hwnd;
+            lastForegroundPid = pid;
         }
 
         public Rect PrimaryArea { get { return WorkArea(Forms.Screen.PrimaryScreen); } }
@@ -112,7 +123,10 @@ namespace HaloDesk
         public IntPtr CurrentForeground()
         {
             var active = GetForegroundWindow();
-            return active == IntPtr.Zero ? previousWindowAtLaunch : active;
+            if (active != IntPtr.Zero) return active;
+            // Windows can report the event before GetForegroundWindow returns a handle.
+            return IsWindow(lastForegroundWindow) && TargetProcess(lastForegroundWindow) == lastForegroundPid
+                ? lastForegroundWindow : IntPtr.Zero;
         }
 
         // Ignore Studio and transient notification-area windows so opening the tray
