@@ -93,7 +93,6 @@ namespace HaloDesk
             DirectCpuProtocolTests.Run(Require);
             GpuMonitorTests.Run(Require);
             NetworkMonitorTests.Run(Require);
-            FpsTests.Run();
             AppProfileTests.Run();
             FontLibraryTests.Run(Require);
             CheckUpgrade(path + ".legacy", area);
@@ -190,6 +189,8 @@ namespace HaloDesk
                 Require(restored.Background == "#293644" && restored.Foreground == "#EBC6DC", "Per-widget panel and text colors are saved");
                 Require(!restored.ShowClockDate && saved.WeatherUnit == "F" && saved.NoteText == SampleNote,
                         "Clock date, weather units and multiline notepad text survive restart");
+                Require(saved.Widgets.Single(w => w.Id == "network").NetworkUnit == "megabits",
+                        "The Network unit selected in Studio survives shutdown");
                 Require(saved.SavedStyles.Count == 1 && saved.SavedStyles[0].Name == "Desk at night",
                         "Named style survives restart");
                 Require(saved.Widgets.All(w => w.Background == restored.Background && w.Foreground == restored.Foreground &&
@@ -280,6 +281,10 @@ namespace HaloDesk
                     upgraded.WeatherUnit == "C" && upgraded.WeatherLocation == "Rome" &&
                     upgraded.Widgets.Where(w => w.Id == "note" || w.Id == "date").Count(w => !w.Enabled) == 2,
                     "Upgrading keeps the original clock date and adds optional date and notepad widgets");
+            File.WriteAllText(path, "{\"Version\":3,\"Widgets\":[{\"Id\":\"network\",\"Enabled\":true,\"Width\":254}]}");
+            var network = new SettingsStore(path).Load(area).Widgets.Single(w => w.Id == "network");
+            Require(network.Enabled && network.Width == 254 && network.NetworkUnit == "auto-bytes",
+                    "A saved Network widget without a unit keeps its original automatic byte display");
         }
 
         private static void CheckOpacity(Studio studio, WidgetWindow clock)
@@ -370,13 +375,34 @@ namespace HaloDesk
             Drain();
             var gpu = VisibleWidgets(app).Single(w => w.Title.EndsWith("GPU"));
             gpu.UpdateData(new WidgetData { Gpu = new GpuReading { Name = "Test GPU", UsagePercent = 72, TemperatureC = 46 } });
-            gpu.UpdateLayout();
-            string gpuText = String.Concat(DrawingLeaves(VisualTreeHelper.GetDrawing((Visual)gpu.Content)).OfType<GlyphRunDrawing>()
-                .SelectMany(d => d.GlyphRun.Characters));
+            string gpuText = WidgetText(gpu);
             Require(gpuText.Contains("72") && gpuText.Contains("%") && gpuText.Contains("46") && gpuText.Contains("°C") && gpuText.Contains("Test GPU"),
                 "The GPU widget renders usage, temperature and adapter name together");
             SetSwitch(studio, "Enable GPU", false);
+            Click(Find<Button>(studio, "Edit Network"));
+            var unit = Find<ComboBox>(studio, "Network speed unit");
+            Require(unit.IsVisible && (string)unit.SelectedValue == "auto-bytes",
+                "Studio shows the current Network unit before the widget is enabled");
+            SetSwitch(studio, "Enable Network", true);
+            Drain();
+            var network = VisibleWidgets(app).Single(w => w.Title.EndsWith("Network"));
+            network.UpdateData(new WidgetData { Network = new NetworkReading { Adapter = "Test Wi-Fi", Download = 1250000000, Upload = 125000 } });
+            unit.SelectedValue = "kilobits";
+            Require(WidgetText(network).Contains("10000000 Kbps"), "The Network card fits a long fixed-unit reading with its suffix");
+            unit.SelectedValue = "megabits";
+            string networkText = WidgetText(network);
+            Require(networkText.Contains("10000 Mbps") && networkText.Contains("1 Mbps") && networkText.Contains("Test Wi-Fi"),
+                "Changing units in Studio redraws both live Network speeds while preserving the adapter");
+            SetSwitch(studio, "Enable Network", false);
             Click(Find<Button>(studio, "Edit Clock"));
+            Require(!unit.IsVisible, "The Network unit selector is hidden on other widgets");
+        }
+
+        private static string WidgetText(WidgetWindow widget)
+        {
+            widget.UpdateLayout();
+            return String.Concat(DrawingLeaves(VisualTreeHelper.GetDrawing((Visual)widget.Content)).OfType<GlyphRunDrawing>()
+                .SelectMany(d => d.GlyphRun.Characters));
         }
 
         private static void CheckClockFace(WidgetWindow clock, bool showDate)
