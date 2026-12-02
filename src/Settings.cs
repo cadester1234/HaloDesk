@@ -10,10 +10,11 @@ namespace HaloDesk
 {
     public sealed class WidgetSettings
     {
-        public WidgetSettings() { FontName = "Segoe UI"; StyleId = "classic"; ShowClockDate = true; }
+        public WidgetSettings() { FontName = "Segoe UI"; StyleId = "classic"; ShowClockDate = true; NetworkUnit = NetworkUnits.Default; }
         public string FontName { get; set; }
         public string StyleId { get; set; }
         public bool ShowClockDate { get; set; }
+        public string NetworkUnit { get; set; }
         public bool TransparentBackground { get; set; }
         public string Id { get; set; }
         public string Title { get; set; }
@@ -56,8 +57,6 @@ namespace HaloDesk
         public int? RefreshHz;
         internal NetworkReading Network = new NetworkReading();
         internal GpuReading Gpu = new GpuReading();
-        public double? Fps;
-        public string FpsCaption = "";
         public int WeatherCode = -1;
         public string Place = "", Condition = "", DisplayName = "", WeatherError = "";
         public string WeatherUnit = "C", NoteText = "";
@@ -73,14 +72,14 @@ namespace HaloDesk
 
         internal static OverlaySettings Defaults(Rect workArea)
         {
-            string[] ids = { "clock", "date", "weather", "cpu", "memory", "temps", "display", "note", "network", "fps", "gpu" };
-            string[] titles = { "Clock", "Date", "Weather", "CPU usage", "Memory", "Temperatures", "Display", "Notepad", "Network", "Frame rate", "GPU" };
-            string[] colors = { "#B3EBD0", "#C5DCC8", "#B3D7F5", "#A9E0BE", "#C5BEF2", "#EFC4A4", "#AED3EA", "#F5DFAC", "#9CDAD4", "#E5C4ED", "#9DD8C8" };
+            string[] ids = { "clock", "date", "weather", "cpu", "memory", "temps", "display", "note", "network", "gpu" };
+            string[] titles = { "Clock", "Date", "Weather", "CPU usage", "Memory", "Temperatures", "Display", "Notepad", "Network", "GPU" };
+            string[] colors = { "#B3EBD0", "#C5DCC8", "#B3D7F5", "#A9E0BE", "#C5BEF2", "#EFC4A4", "#AED3EA", "#F5DFAC", "#9CDAD4", "#9DD8C8" };
             var settings = new OverlaySettings { Version = 3, Visible = true, WeatherLocation = "", Widgets = new List<WidgetSettings>() };
             double gap = 10, width = 218, height = 100, top = workArea.Top + 20;
             int perColumn = Math.Max(1, (int)((workArea.Height - 30) / (height + gap)));
             // Enabled cards start together. Disabled cards get their own free slots.
-            int[] slots = { 0, 6, 3, 1, 4, 5, 2, 7, 8, 9, 10 };
+            int[] slots = { 0, 6, 3, 1, 4, 5, 2, 7, 8, 9 };
             for (int i = 0; i < ids.Length; i++)
             {
                 int slot = slots[i];
@@ -135,6 +134,7 @@ namespace HaloDesk
             item.FontName = WidgetStyles.ValidFont(saved.FontName);
             item.TransparentBackground = saved.TransparentBackground;
             item.ShowClockDate = saved.ShowClockDate;
+            item.NetworkUnit = NetworkUnits.Normalize(saved.NetworkUnit);
         }
 
         private static double Bound(double n, double min, double max, double fallback)

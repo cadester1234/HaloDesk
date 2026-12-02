@@ -28,6 +28,29 @@ namespace HaloDesk
             require(next.Adapter == "" && !next.Download.HasValue && NetworkReading.Rate(null) == "—", "Disconnected network shows an unavailable reading");
             require(NetworkReading.Rate(1536) == 1.5.ToString("0.#", CultureInfo.CurrentCulture) + " KiB/s" &&
                     NetworkReading.Rate(0) == "0 B/s", "Network uses readable binary byte-rate units");
+            require(NetworkReading.Rate(1023, "auto-bytes") == "1023 B/s" &&
+                    NetworkReading.Rate(1024, "auto-bytes") == "1 KiB/s" &&
+                    NetworkReading.Rate(1073741824, "auto-bytes") == "1 GiB/s",
+                "Automatic byte units switch at binary boundaries");
+            require(NetworkReading.Rate(124, "auto-bits") == "992 bps" &&
+                    NetworkReading.Rate(125, "auto-bits") == "1 Kbps" &&
+                    NetworkReading.Rate(125000, "auto-bits") == "1 Mbps" &&
+                    NetworkReading.Rate(125000000, "auto-bits") == "1 Gbps",
+                "Automatic bit units convert eight bits per byte and switch at decimal boundaries");
+            require(NetworkReading.Rate(1250000, "kilobits") == "10000 Kbps" &&
+                    NetworkReading.Rate(1250000, "megabits") == "10 Mbps" &&
+                    NetworkReading.Rate(1250000, "kilobytes") == "1250 KB/s" &&
+                    NetworkReading.Rate(1250000, "megabytes") == 1.25.ToString(CultureInfo.CurrentCulture) + " MB/s",
+                "Fixed decimal units distinguish bits and bytes and retain the selected scale");
+            require(NetworkReading.Rate(1572864, "kibibytes") == "1536 KiB/s" &&
+                    NetworkReading.Rate(1572864, "mebibytes") == 1.5.ToString(CultureInfo.CurrentCulture) + " MiB/s",
+                "Fixed binary units use powers of 1024");
+            require(NetworkReading.Rate(null, "megabits") == "—" && NetworkReading.Rate(0, "megabits") == "0 Mbps" &&
+                    NetworkReading.Rate(1, "megabits") != NetworkReading.Rate(0, "megabits"),
+                "Unavailable, idle and small active transfers have distinct fixed-unit readings");
+            require(NetworkReading.Rate(1536, null) == NetworkReading.Rate(1536) &&
+                    NetworkReading.Rate(1536, "unknown") == NetworkReading.Rate(1536),
+                "Missing and unknown unit preferences preserve the original byte display");
         }
     }
 }

@@ -21,11 +21,6 @@ $src = Join-Path $PSScriptRoot 'src'
 $destination = [System.IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir))
 $executable = Join-Path $destination.FullName 'HaloDesk.exe'
 $compiler = Join-Path $framework 'csc.exe'
-$presentMon = Join-Path $PSScriptRoot 'third_party\PresentMon\PresentMon-2.6.0-x64.exe'
-if ((Get-FileHash -LiteralPath $presentMon -Algorithm SHA256).Hash -ne 'B2A706BC6AD475749E3B7E3409263AA1E6906D45BDCF993F6DBC0F660188F1AF') {
-    throw 'The PresentMon binary does not match the pinned Intel release.'
-}
-$presentMonLicense = Join-Path $PSScriptRoot 'third_party\PresentMon\LICENSE.txt'
 $pawnSetup = Join-Path $PSScriptRoot 'third_party\PawnIO\PawnIO_setup.exe'
 if ((Get-FileHash -LiteralPath $pawnSetup).Hash -ne '1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032') {
     throw 'The PawnIO installer does not match the pinned vendor release.'
@@ -44,8 +39,6 @@ $compilerArguments = @(
     "/win32manifest:$(Join-Path $src 'app.manifest')"
     "/win32icon:$(Join-Path $src 'HaloDesk.ico')"
     "/resource:$(Join-Path $src 'HaloDesk.ico'),HaloDesk.ico"
-    "/resource:$presentMon,HaloDesk.PresentMon.exe"
-    "/resource:$presentMonLicense,HaloDesk.PresentMon.LICENSE.txt"
     "/resource:$sensorMsi,HaloDesk.CpuSensor.msi"
     "/resource:$pawnSetup,HaloDesk.PawnIOSetup.exe"
 )

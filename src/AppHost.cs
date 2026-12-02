@@ -19,7 +19,6 @@ namespace HaloDesk
         private readonly WidgetData data = new WidgetData();
         private readonly DispatcherTimer tick, saveTimer, raiseTimer;
         private PcMetrics metrics = new PcMetrics();
-        private readonly FpsMonitor fps = new FpsMonitor();
         private NetworkMonitor network;
         private GpuMonitor gpu;
         private bool gpuBusy;
@@ -27,8 +26,7 @@ namespace HaloDesk
         private AppProfileManager profiles;
         private bool networkBusy;
         private DateTime nextNetwork;
-        private int targetPid;
-        private string targetPath, targetName, weatherLocation;
+        private string weatherLocation;
         private OverlaySettings settings;
         private Studio studio;
         private Desktop desktop;
@@ -258,12 +256,6 @@ namespace HaloDesk
                 data.Network = new NetworkReading();
                 nextNetwork = DateTime.MinValue;
             }
-            if (!windows["fps"].IsVisible)
-            {
-                fps.Stop();
-                data.Fps = null;
-                data.FpsCaption = "";
-            }
             bool active = windows.Values.Any(w => w.IsVisible);
             if (active)
             {
@@ -294,7 +286,6 @@ namespace HaloDesk
             DateTime now = DateTime.UtcNow;
             if (windows["gpu"].IsVisible && !gpuBusy && now >= nextGpu) ReadGpu();
             if (windows["network"].IsVisible && !networkBusy && now >= nextNetwork) ReadNetwork();
-            if (windows["fps"].IsVisible) ReadFps();
             if ((windows["cpu"].IsVisible || windows["memory"].IsVisible) && now >= nextSystem)
             {
                 var pc = metrics.Sample();
@@ -334,13 +325,6 @@ namespace HaloDesk
                 UpdateCard("network");
             }
             finally { networkBusy = false; }
-        }
-
-        private void ReadFps()
-        {
-            data.Fps = fps.Sample(targetPid);
-            data.FpsCaption = data.Fps.HasValue ? targetName : fps.Status;
-            UpdateCard("fps");
         }
 
         private void StopGpu()
@@ -442,16 +426,12 @@ namespace HaloDesk
             var hwnd = desktop.CurrentForeground();
             int pid = Desktop.TargetProcess(hwnd);
             if (pid == 0) return;
-            bool changed = targetPid != pid || previousWindow != hwnd;
             previousWindow = hwnd;
-            if (changed)
+            if (profiles.Automatic && profiles.Saved.Any() && profiles.MatchForeground(Desktop.ExecutablePath(pid)))
             {
-                targetPid = pid;
-                targetPath = Desktop.ExecutablePath(pid);
-                targetName = String.IsNullOrEmpty(targetPath) ? "Process " + pid : Path.GetFileNameWithoutExtension(targetPath);
+                ApplyProfile();
+                QueueSave();
             }
-            if (profiles.MatchForeground(targetPath)) { ApplyProfile(); QueueSave(); }
-            else if (changed && windows["fps"].IsVisible) ReadFps();
         }
 
         private void ApplyProfile()
@@ -526,7 +506,6 @@ namespace HaloDesk
             if (disposed) return;
             disposed = true;
             tick.Stop(); raiseTimer.Stop();
-            fps.Dispose();
             StopGpu();
             SystemEvents.DisplaySettingsChanged -= DisplayChanged;
             if (desktop != null) desktop.Dispose();

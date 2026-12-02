@@ -325,7 +325,6 @@ namespace HaloDesk
                     case "gpu": DrawGpu(dc, w); break;
                     case "display": DrawDisplay(dc, w); break;
                     case "network": DrawNetwork(dc, w); break;
-                    case "fps": DrawFps(dc, w); break;
                 }
             }
 
@@ -487,17 +486,11 @@ namespace HaloDesk
                 double column = (w - 32) / 2;
                 DrawText(dc, "Download", 16, 36, 11, labelFace, secondary, column);
                 DrawText(dc, "Upload", 16 + column, 36, 11, labelFace, secondary, column);
-                DrawText(dc, NetworkReading.Rate(reading == null ? null : reading.Download), 16, 51, 17, valueFace, ink, column - 2);
-                DrawText(dc, NetworkReading.Rate(reading == null ? null : reading.Upload), 16 + column, 51, 17, valueFace, ink, column);
+                DrawText(dc, NetworkReading.Rate(reading == null ? null : reading.Download, settings.NetworkUnit),
+                    16, 51, 17, valueFace, ink, column - 2, true);
+                DrawText(dc, NetworkReading.Rate(reading == null ? null : reading.Upload, settings.NetworkUnit),
+                    16 + column, 51, 17, valueFace, ink, column, true);
                 DrawText(dc, reading == null || String.IsNullOrEmpty(reading.Adapter) ? "No active adapter" : reading.Adapter,
-                    17, 84, 12, normal, secondary, w - 34);
-            }
-
-            private void DrawFps(DrawingContext dc, double w)
-            {
-                double end = DrawNumber(dc, FormatNumber(data == null ? null : data.Fps), 16, w - 70);
-                DrawText(dc, "FPS", end + 6, 49, 16, normal, secondary, 43);
-                DrawText(dc, data == null || String.IsNullOrEmpty(data.FpsCaption) ? "Waiting for frames" : data.FpsCaption,
                     17, 84, 12, normal, secondary, w - 34);
             }
 
@@ -507,11 +500,13 @@ namespace HaloDesk
             }
 
             private double DrawText(DrawingContext dc, string value, double x, double y, double size,
-                Typeface face, Brush brush, double maxWidth)
+                Typeface face, Brush brush, double maxWidth, bool fitWidth = false)
             {
                 if (String.IsNullOrEmpty(value) || maxWidth < 1) return x;
                 FormattedText text = new FormattedText(value, CultureInfo.CurrentCulture,
                     FlowDirection.LeftToRight, face, size, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                if (fitWidth && text.WidthIncludingTrailingWhitespace > maxWidth)
+                    text.SetFontSize(size * (maxWidth - 0.5) / text.WidthIncludingTrailingWhitespace);
                 text.MaxTextWidth = maxWidth;
                 text.MaxLineCount = 1;
                 text.Trimming = TextTrimming.CharacterEllipsis;
@@ -545,7 +540,6 @@ namespace HaloDesk
                     {"weather", cloud},
                     {"network", "M6,3 V19 M2,15 L6,19 L10,15 M17,21 V5 M13,9 L17,5 L21,9"},
                     {"gpu", "M2,5 H22 V17 H3 V20 M6,17 V20 H14 V17 M2,2 V17 M16,8 A3,3 0 1 1 15.99,8 M5,9 H9 M5,12 H9"},
-                    {"fps", "M2,16 L7,16 L10,7 L14,19 L17,11 L22,11"},
                     {"cpu", "M6,5 H18 Q19,5 19,6 V18 Q19,19 18,19 H6 Q5,19 5,18 V6 Q5,5 6,5 Z M9,9 H15 V15 H9 Z M8,2 V5 M12,2 V5 M16,2 V5 M8,19 V22 M12,19 V22 M16,19 V22 M2,8 H5 M2,12 H5 M2,16 H5 M19,8 H22 M19,12 H22 M19,16 H22"},
                     {"memory", "M3,6 H21 V16 H3 Z M6,16 V19 M9,16 V19 M12,16 V19 M15,16 V19 M18,16 V19 M6,9 V13 M10,9 V13 M14,9 V13 M18,9 V13"},
                     {"temps", "M9,5 A3,3 0 0 1 15,5 V13.5 A5.5,5.5 0 1 1 9,13.5 Z M12,7 V17 M17,6 H20 M17,10 H19"},
